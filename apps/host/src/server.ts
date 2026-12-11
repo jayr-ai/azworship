@@ -7,7 +7,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
-  applyCommand, initialLiveState, makeSessionCode, LIVE_PORT, LIVE_PROTOCOL,
+  applyCommand, initialLiveState, makeSessionCode, LIVE_PORT, LIVE_PROTOCOL, SESSION_CODE_RE,
   type ClientMessage, type LiveState, type NetTestHit, type PresenceInfo, type ServerMessage,
 } from '@azworship/core';
 
@@ -95,6 +95,8 @@ export function createLiveServer(opts: LiveServerOptions) {
     try {
       const s = JSON.parse(fs.readFileSync(opts.stateFile, 'utf8')) as LiveState;
       if (s.protocol !== LIVE_PROTOCOL || !s.session) return null;
+      // Older builds used 6-letter codes; switch to the 3-digit kind.
+      if (!SESSION_CODE_RE.test(s.session)) s.session = makeSessionCode();
       // A restart keeps the code and what was on screen, but not a running metronome or old cue.
       return { ...s, cue: null, metro: { ...s.metro, running: false } };
     } catch {
@@ -267,7 +269,7 @@ export function createLiveServer(opts: LiveServerOptions) {
         }
         case 'newSession': {
           if (!c.isHost) return;
-          state = { ...state, session: makeSessionCode(), seq: state.seq + 1, updatedAt: Date.now() };
+          state = { ...state, session: makeSessionCode(Math.random, state.session), seq: state.seq + 1, updatedAt: Date.now() };
           saveState();
           // Followers of the old session are told to rescan; hosts get the new state.
           for (const o of conns) {

@@ -45,6 +45,10 @@ Host's arrangement this way in Live Mode so indexes match on every device.
 
 ## Resilience
 
+- Session codes are 3 digits (100-999). Followers remember the last code (localStorage) for one-tap rejoin.
+- Clients ping every 4 s; a connection with no message for 12 s is treated as dead and replaced, even if the
+  socket still reports open (common after a phone switches or drops Wi-Fi). Coming back online or to the
+  foreground triggers an immediate check.
 - Followers reconnect with backoff (0.4 s up to 5 s), right away when the network comes back or the screen wakes,
   and keep showing the last state (also saved in localStorage) while disconnected.
 - The server pings every 10 s and drops devices that vanished, so presence is honest.

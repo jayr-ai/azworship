@@ -23,7 +23,8 @@ function Shell() {
     <div className={`app ${immersive ? 'immersive' : ''}`}>
       <main className="main">
         <Routes>
-          <Route path="/" element={<Library />} />
+          {/* On a phone that opened the Mac's address, the home page is the live view (rejoin with one tap). */}
+          <Route path="/" element={isLivePageOrigin ? <LiveFollowPage /> : <Library />} />
           <Route path="/song/new" element={<SongEditPage />} />
           <Route path="/song/:id" element={<SongPage />} />
           <Route path="/song/:id/edit" element={<SongEditPage />} />

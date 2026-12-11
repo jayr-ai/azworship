@@ -395,7 +395,7 @@ function HostConsole({ info }: { info: HostInfo }) {
                     <Qr text={joinUrl} size={340} />
                     <p className="join-code mono">{session}</p>
                     <p className="mono small">{joinUrl}</p>
-                    <p className="muted small">Phones must be on the same Wi-Fi as this Mac. Members can also tap <strong>Join Live</strong> in their AZWorship app and scan this code, so their own theme comes along.</p>
+                    <p className="muted small">Phones must be on the same Wi-Fi as this Mac. Members can also tap <strong>Join Live</strong> in their AZWorship app and scan this code, so their own theme comes along. After that they can tap <strong>Rejoin Live</strong> any time, no scanning. If you make a new session code, read the 3-digit number out: phones can type it in.</p>
                   </>
                 ) : <p className="bad">This Mac is not on a network. Connect to the church Wi-Fi or the travel router.</p>}
                 {info.addresses.length > 1 && (

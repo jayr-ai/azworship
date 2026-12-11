@@ -69,7 +69,9 @@ describe('live protocol', () => {
   });
 
   it('session codes and join prefs round-trip', () => {
-    expect(makeSessionCode()).toMatch(/^[2-9A-HJ-NP-Z]{6}$/);
+    expect(makeSessionCode()).toMatch(/^[1-9]\d{2}$/);
+    expect(makeSessionCode(() => 0, '100')).not.toBe('100');
+    for (let i = 0; i < 200; i++) expect(Number(makeSessionCode())).toBeGreaterThanOrEqual(100);
     const p = { name: 'Mika (keys) ñ', theme: 'stage' };
     expect(decodeJoinPrefs(encodeJoinPrefs(p))).toEqual(p);
     expect(decodeJoinPrefs('%%%')).toBeNull();

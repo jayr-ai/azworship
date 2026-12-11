@@ -12,7 +12,7 @@ import { useLive } from '../live/useLive';
 import { LiveBeat } from '../live/LiveBeat';
 import { itemLabel } from '../live/liveSong';
 import { startKeepAwake, useKeepAwakeOnVisible } from '../live/keepAwake';
-import type { LiveSnapshot } from '../live/connection';
+import { LAST_SESSION_KEY, type LiveSnapshot } from '../live/connection';
 
 const VIEWS: { id: string; label: string; chordMode: Prefs['chordMode'] }[] = [
   { id: 'chords', label: 'Chords', chordMode: 'normal' },
@@ -90,8 +90,14 @@ export function LiveFollowPage({ stage = false }: { stage?: boolean }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const prefs = usePrefs();
-  const session = (params.get('s') ?? '').toUpperCase();
+  // No code in the link (e.g. a bookmark of the Mac's address): use the last session on this phone.
+  const session = (params.get('s') ?? localStorage.getItem(LAST_SESSION_KEY) ?? '').trim();
   const [ready, setReady] = useState(stage);
+  // Already joined once on this phone: skip the name screen, so rejoining is one tap.
+  useEffect(() => {
+    if (prefs.member.name && !params.get('p')) setReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefs.member.name]);
 
   // Settings passed from the member's own app (Join Live): apply once, then tidy the URL.
   useEffect(() => {
@@ -101,6 +107,8 @@ export function LiveFollowPage({ stage = false }: { stage?: boolean }) {
     if (decoded) {
       const patch: Partial<Prefs> = {};
       for (const k of JOIN_KEYS) if (k in decoded) (patch as Record<string, unknown>)[k] = decoded[k];
+      // An app with no name set must not wipe the name this phone already used here.
+      if (!decoded.member?.name) delete patch.member;
       void setPrefs(patch).then(() => {
         if (decoded.member?.name) setReady(true);
       });
@@ -113,7 +121,8 @@ export function LiveFollowPage({ stage = false }: { stage?: boolean }) {
     return (
       <div className="page live-join">
         <h1>No live session</h1>
-        <p className="muted">Scan the QR code on the Music Director's Mac to join.</p>
+        <p className="muted">Scan the QR code on the Music Director's Mac, or open AZWorship → Live → Rejoin Live.</p>
+        <NoSessionCode />
       </div>
     );
   }
@@ -211,12 +220,12 @@ function LiveView({ session, prefs, stage }: { session: string; prefs: Prefs; st
         )}
       </header>
 
-      {snap?.status === 'ended' && (
-        <div className="live-banner bad">
-          {snap.error} <button className="btn small" onClick={() => location.reload()}>Try again</button>
+      {snap?.status === 'ended' && <EndedBanner message={snap.error} retry={() => conn?.reconnectNow()} />}
+      {snap?.status === 'reconnecting' && (
+        <div className="live-banner warn">
+          Connection lost. Showing the last song while reconnecting… <button className="btn small" onClick={() => conn?.reconnectNow()}>⟲ Reconnect now</button>
         </div>
       )}
-      {snap?.status === 'reconnecting' && <div className="live-banner warn">Connection lost. Showing the last song while reconnecting…</div>}
 
       <main className="live-body">
         {following && live?.blank ? (
@@ -236,6 +245,38 @@ function LiveView({ session, prefs, stage }: { session: string; prefs: Prefs; st
       {!following && (
         <button className="back-to-live btn primary" onClick={() => setFollowing(true)}>⟲ Back to Live</button>
       )}
+    </div>
+  );
+}
+
+function NoSessionCode() {
+  const [code, setCode] = useState('');
+  return (
+    <div className="row">
+      <input className="mono code-input" value={code} placeholder="Code" inputMode="numeric" pattern="[0-9]*" maxLength={3}
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 3))} />
+      <button className="btn primary" disabled={code.length !== 3} onClick={() => { location.replace(`${location.pathname}#/live?s=${code}`); location.reload(); }}>Join</button>
+    </div>
+  );
+}
+
+/** Session over (new code on the Mac): type the new 3-digit code here, no QR needed. */
+function EndedBanner({ message, retry }: { message: string | null; retry: () => void }) {
+  const [code, setCode] = useState('');
+  const join = () => {
+    localStorage.setItem(LAST_SESSION_KEY, code);
+    location.replace(`${location.pathname}#/live?s=${code}`);
+    location.reload();
+  };
+  return (
+    <div className="live-banner bad ended-banner">
+      <span>{message}</span>
+      <span className="row">
+        <input className="mono code-input" value={code} placeholder="New code" inputMode="numeric" pattern="[0-9]*" maxLength={3}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 3))} onKeyDown={(e) => e.key === 'Enter' && code.length === 3 && join()} />
+        <button className="btn small primary" disabled={code.length !== 3} onClick={join}>Join</button>
+        <button className="btn small" onClick={retry}>Try again</button>
+      </span>
     </div>
   );
 }

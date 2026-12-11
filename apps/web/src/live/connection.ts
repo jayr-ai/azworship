@@ -29,6 +29,10 @@ export interface LiveIdentity {
 const CLIENT_ID_KEY = 'az-live-client-id';
 const LAST_STATE_KEY = 'az-live-last-state';
 const TAB_ID_KEY = 'az-live-tab-id';
+/** Last session this browser followed, for one-tap rejoin. */
+export const LAST_SESSION_KEY = 'az-live-session';
+/** No message for this long means the connection is dead even if the socket says open. */
+const DEAD_AFTER_MS = 12000;
 
 /** One id per browser tab: a reload keeps it (so the Host replaces the old connection),
  * but a second tab of the same phone gets its own id instead of kicking the first one off. */
@@ -59,6 +63,8 @@ export class LiveConnection {
   private samples: ClockSample[] = [];
   private closed = false;
   private following = true;
+  private lastHeard = 0;
+  private watchdog: ReturnType<typeof setInterval>;
   snap: LiveSnapshot;
 
   constructor(private id: LiveIdentity, private url = wsUrlFor()) {
@@ -72,6 +78,11 @@ export class LiveConnection {
     }
     this.snap = { status: 'connecting', state: last, offset: 0, rtt: null, presence: [], netTests: [], error: null };
     this.connect();
+    // Phones switching or dropping Wi-Fi often leave a socket that looks open but is dead.
+    this.watchdog = setInterval(() => {
+      if (this.closed || this.snap.status === 'ended') return;
+      if (this.ws?.readyState === WebSocket.OPEN && this.lastHeard && Date.now() - this.lastHeard > DEAD_AFTER_MS) this.reconnectNow();
+    }, 2000);
     window.addEventListener('online', this.kick);
     document.addEventListener('visibilitychange', this.onVisible);
   }
@@ -112,23 +123,46 @@ export class LiveConnection {
     document.removeEventListener('visibilitychange', this.onVisible);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
+    clearInterval(this.watchdog);
     this.ws?.close();
   }
 
-  private kick = () => {
-    if (this.closed || this.snap.status === 'ended') return;
-    if (!this.ws || this.ws.readyState > WebSocket.OPEN) {
-      if (this.retryTimer) clearTimeout(this.retryTimer);
-      this.retry = 0;
-      this.connect();
+  /** Drop the current socket (dead or not) and connect again right away. Also the "Reconnect" button. */
+  reconnectNow = () => {
+    if (this.closed) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    const old = this.ws;
+    this.ws = null;
+    if (old) {
+      old.onopen = old.onmessage = old.onclose = old.onerror = null;
+      try {
+        old.close();
+      } catch {
+        /* ignore */
+      }
     }
+    this.retry = 0;
+    this.set({ status: this.snap.state ? 'reconnecting' : 'connecting', error: null });
+    this.connect();
   };
 
+  /** Check the connection really works: ping, and reconnect if nothing comes back quickly. */
+  private probe() {
+    if (this.closed || this.snap.status === 'ended') return;
+    if (this.ws?.readyState !== WebSocket.OPEN) return this.reconnectNow();
+    const sent = Date.now();
+    this.burstPings();
+    setTimeout(() => {
+      if (!this.closed && this.lastHeard < sent && this.snap.status !== 'ended') this.reconnectNow();
+    }, 2500);
+  }
+
+  private kick = () => this.probe();
+
   private onVisible = () => {
-    if (document.visibilityState !== 'visible') return;
-    // Phones suspend sockets while locked: reconnect at once, and refresh the clock.
-    if (this.ws?.readyState === WebSocket.OPEN) this.burstPings();
-    else this.kick();
+    // Phones suspend sockets while locked or in the background: check at once when shown again.
+    if (document.visibilityState === 'visible') this.probe();
   };
 
   private sendRaw(msg: unknown) {
@@ -151,7 +185,10 @@ export class LiveConnection {
       this.retry = 0;
       ws.send(JSON.stringify({ type: 'hello', protocol: LIVE_PROTOCOL, clientId: clientId(), ...this.id }));
     };
-    ws.onmessage = (ev) => this.onMessage(JSON.parse(String(ev.data)) as ServerMessage);
+    ws.onmessage = (ev) => {
+      this.lastHeard = Date.now();
+      this.onMessage(JSON.parse(String(ev.data)) as ServerMessage);
+    };
     ws.onclose = () => {
       clearTimeout(connectTimeout);
       if (this.ws !== ws) return;
@@ -182,7 +219,14 @@ export class LiveConnection {
         if (!this.following) this.sendRaw({ type: 'status', following: false });
         this.burstPings();
         if (this.pingTimer) clearInterval(this.pingTimer);
-        this.pingTimer = setInterval(() => this.sendRaw({ type: 'ping', t0: Date.now() }), 15000);
+        this.pingTimer = setInterval(() => this.sendRaw({ type: 'ping', t0: Date.now() }), 4000);
+        if (this.id.role !== 'host') {
+          try {
+            localStorage.setItem(LAST_SESSION_KEY, this.id.session);
+          } catch {
+            /* ignore */
+          }
+        }
         break;
       case 'state':
         this.acceptState(msg.state);

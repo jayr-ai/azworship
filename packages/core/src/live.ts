@@ -125,12 +125,13 @@ export interface NetTestHit {
   at: number;
 }
 
-const CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+/** Session codes are 3 digits (100-999): quick to read out and type on a phone. */
+export const SESSION_CODE_RE = /^\d{3}$/;
 
-export function makeSessionCode(rand: () => number = Math.random): string {
-  let s = '';
-  for (let i = 0; i < 6; i++) s += CODE_CHARS[Math.floor(rand() * CODE_CHARS.length)];
-  return s;
+export function makeSessionCode(rand: () => number = Math.random, avoid?: string): string {
+  let n = 100 + Math.floor(rand() * 900);
+  if (String(n) === avoid) n = n === 999 ? 100 : n + 1;
+  return String(n);
 }
 
 export function initialLiveState(session: string, now: number): LiveState {

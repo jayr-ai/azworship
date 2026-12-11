@@ -35,7 +35,11 @@ The Music Director's Mac runs **AZWorship Host**. Phones follow it over the loca
 - **Follow / Free**: a member can browse ahead; **Back to Live** returns them.
 - **Stage display** (`/stage`): huge lyrics of the current section, next line, clock and cues for a tablet or TV.
 - **Presence**: who is connected, their instrument, and a ✓ when their screen shows the latest change.
-- Phones reconnect by themselves (Wi-Fi off/on, screen lock) and the Host restores its session after a restart.
+- Phones reconnect by themselves (Wi-Fi off/on, screen lock, a connection that silently died) and the Host restores
+  its session after a restart. The session code is a **3-digit number**.
+- **Rejoin Live** (one tap): after joining once, the app's Songs screen and Live tab show **Rejoin Live**, which goes
+  straight back in, no code or scan. It works until the Music Director makes a new session code; then members type the
+  new 3-digit number on the live page (or scan the new QR).
 
 ### Install the Host on the Mac
 
@@ -59,7 +63,8 @@ Load test: `npm run host:loadtest -- --clients 30` with the Host running.
 
 - **Members**: AZWorship → **Live** tab (or Join Live) → scan the QR code on the Mac. Their theme, text size and
   chord view come along.
-- **Guests** (visiting musicians, no app): scan the QR with the phone camera, type a name, done.
+- **Guests** (visiting musicians, no app): scan the QR with the phone camera, type a name, done. To rejoin they reopen
+  that page (or the Mac's address) and it reconnects to the last session.
 
 The live page is served by the Mac over plain HTTP (`http://<mac-ip>:7777/live?s=CODE`). That is deliberate: the
 installed app is on HTTPS and browsers block HTTPS pages from talking to a local `ws://` address.

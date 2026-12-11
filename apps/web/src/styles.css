@@ -292,3 +292,7 @@ label.check.big { font-weight: 600; }
 .net-hits { text-align: left; margin: 0; padding-left: 18px; }
 .bad { color: #f87171; }
 @media (max-width: 1000px) { .host-grid { grid-template-columns: 1fr 1fr; } .host-preview { display: none; } }
+
+.ended-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.code-input { width: 90px; font-size: 18px; text-align: center; letter-spacing: .15em; }
+.rejoin-card .btn.big { width: 100%; }

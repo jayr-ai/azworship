@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import jsQR from 'jsqr';
 import { encodeJoinPrefs, LIVE_PORT } from '@azworship/core';
-import { getPrefs, getLocal, setLocal, usePrefs } from '../prefs';
+import { getPrefs, getLocal, setLocal, useLocal, usePrefs } from '../prefs';
 
 /** Accepts a full join URL, "192.168.8.10", "192.168.8.10:7777" or "http://…". */
 export function parseHostInput(text: string, code: string): string | null {
@@ -12,7 +12,7 @@ export function parseHostInput(text: string, code: string): string | null {
   if (!t) return null;
   try {
     const u = new URL(/^https?:\/\//.test(t) ? t : `http://${t}`);
-    const s = u.searchParams.get('s') || new URLSearchParams(u.hash.split('?')[1] ?? '').get('s') || code.trim().toUpperCase();
+    const s = u.searchParams.get('s') || new URLSearchParams(u.hash.split('?')[1] ?? '').get('s') || code.trim();
     if (!s) return null;
     const port = u.port || String(LIVE_PORT);
     return `http://${u.hostname}:${port}/#/live?s=${encodeURIComponent(s)}`;
@@ -21,13 +21,32 @@ export function parseHostInput(text: string, code: string): string | null {
   }
 }
 
+export interface LastLive {
+  /** e.g. http://192.168.1.21:7777 */
+  host: string;
+  code: string;
+  at: number;
+}
+
+export function liveTarget(last: LastLive): string {
+  return `${last.host}/#/live?s=${encodeURIComponent(last.code)}`;
+}
+
+/** One tap: back into the last live session with the saved address and code. */
+export function rejoinLive(last: LastLive) {
+  void go(liveTarget(last));
+}
+
 async function go(target: string) {
   const p = await getPrefs();
   const payload = encodeJoinPrefs({
     member: p.member, theme: p.theme, custom: p.custom, fontFamily: p.fontFamily, lyricSize: p.lyricSize, chordSize: p.chordSize,
     lineSpacing: p.lineSpacing, chordsBold: p.chordsBold, chordMode: p.chordMode, metronome: p.metronome,
   });
-  await setLocal('lastLiveHost', target.split('/#')[0]);
+  const host = target.split('/#')[0];
+  const code = new URLSearchParams(target.split('?')[1] ?? '').get('s') ?? '';
+  await setLocal('lastLiveHost', host);
+  await setLocal('lastLive', { host, code, at: Date.now() } satisfies LastLive);
   window.location.href = `${target}&p=${payload}`;
 }
 
@@ -90,6 +109,7 @@ export function JoinLivePage() {
   const [addr, setAddr] = useState('');
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
+  const last = useLocal<LastLive | null>('lastLive', null);
 
   useEffect(() => {
     void getLocal<string>('lastLiveHost', '').then((h) => h && setAddr(h.replace(/^http:\/\//, '')));
@@ -97,7 +117,7 @@ export function JoinLivePage() {
 
   const submit = (text: string, c = code) => {
     const target = parseHostInput(text, c);
-    if (!target) return setMsg('Enter the address shown on the Mac (like 192.168.8.10) and the 6-letter code.');
+    if (!target) return setMsg('Enter the address shown on the Mac (like 192.168.8.10) and the 3-digit code.');
     void go(target);
   };
 
@@ -107,19 +127,26 @@ export function JoinLivePage() {
       <p className="muted">Follow the Music Director's Mac in real time. Your phone must be on the <strong>same Wi-Fi</strong> as the Mac (no internet needed).</p>
       {!prefs.member.name && <p className="small">Tip: set your name and instrument in <Link to="/settings">Settings → Interface</Link> so the Music Director sees who joined.</p>}
 
+      {last && !scan && (
+        <div className="card rejoin-card">
+          <button className="btn primary big" onClick={() => rejoinLive(last)}>⟲ Rejoin Live</button>
+          <p className="muted small">Code <strong className="mono">{last.code}</strong> on {last.host.replace(/^http:\/\//, '')}. Works until the Music Director starts a new session; then scan the new code.</p>
+        </div>
+      )}
+
       {scan ? (
         <>
           <Scanner onResult={(t) => { setScan(false); submit(t, ''); }} />
           <button className="btn" onClick={() => setScan(false)}>Cancel</button>
         </>
       ) : (
-        <button className="btn primary big" onClick={() => setScan(true)}>📷 Scan the QR code</button>
+        <button className={`btn big ${last ? '' : 'primary'}`} onClick={() => setScan(true)}>📷 Scan the QR code</button>
       )}
 
       <div className="card">
         <h3>Or type it</h3>
         <label>Mac address<input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="192.168.8.10" inputMode="url" autoCapitalize="off" /></label>
-        <label>Session code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABC234" className="mono" maxLength={6} autoCapitalize="characters" /></label>
+        <label>Session code<input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder="123" className="mono" maxLength={3} inputMode="numeric" pattern="[0-9]*" /></label>
         <button className="btn" onClick={() => submit(addr)}>Join</button>
         {msg && <p className="bad small">{msg}</p>}
       </div>
