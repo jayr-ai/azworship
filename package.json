@@ -1,0 +1,23 @@
+{
+  "name": "azworship",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
+    "preview": "npm run preview -w apps/web",
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/core && tsc -p apps/web --noEmit",
+    "test:db": "node supabase/tests/rls-check.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

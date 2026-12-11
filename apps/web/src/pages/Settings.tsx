@@ -1,0 +1,425 @@
+import { useEffect, useState } from 'react';
+import { blankSong } from '@azworship/core';
+import { setPrefs, THEMES, usePrefs, useLocal, type Prefs, type ThemeColors, type ThemeId } from '../prefs';
+import { exportBackup, importBackup, localDate } from '../repo';
+import {
+  cloudEnabled, createTeam, describeSync, joinTeam, listMembers, refreshMembership, removeMember, rotateInviteCode,
+  sendEmailCode, setMemberRole, signOut, signedInEmail, syncNow, verifyEmailCode, type SyncResult, type TeamMember,
+} from '../cloud';
+import { useSession } from '../hooks';
+import { SongRenderer } from '../components/SongRenderer';
+import { canVibrate } from '../metronome';
+
+const SAMPLE = blankSong({ key: 'G', content: '{c: Chorus}\n[G]How great is our [Em]God\nSing with [C]me, how great is our [D]God' });
+
+export function SettingsPage() {
+  const [section, setSection] = useState<string>('team');
+  const items: [string, string][] = [
+    ['team', 'Team & Sync'], ['interface', 'Interface'], ['display', 'Song Display'], ['metronome', 'Metronome'],
+    ['live', 'Live Buttons'], ['pedals', 'Pedals & Controllers'], ['diagrams', 'Chord Diagrams'], ['printing', 'Printing'],
+    ['backup', 'Backup'], ['about', 'About'],
+  ];
+  return (
+    <div className="page settings">
+      <header className="page-head"><h1>Settings</h1></header>
+      <nav className="tabs scroll">
+        {items.map(([k, label]) => <button key={k} className={section === k ? 'on' : ''} onClick={() => setSection(k)}>{label}</button>)}
+      </nav>
+      {section === 'team' && <TeamSync />}
+      {section === 'interface' && <InterfaceSettings />}
+      {section === 'display' && <DisplaySettings />}
+      {section === 'metronome' && <MetronomeSettings />}
+      {section === 'live' && <Soon title="Live Buttons" text="Live Mode (the Music Director controls everyone's screen over local Wi-Fi) arrives in Phase 2. Cue buttons like REPEAT CHORUS and GO TO BRIDGE will be configured here." />}
+      {section === 'pedals' && <PedalSettings />}
+      {section === 'diagrams' && <DiagramSettings />}
+      {section === 'printing' && <Soon title="Printing" text="PDF export of chord charts, lyric sheets and Nashville number charts arrives in Phase 3. For now use your browser's Print from a song." />}
+      {section === 'backup' && <BackupSettings />}
+      {section === 'about' && <About />}
+    </div>
+  );
+}
+
+function Soon({ title, text }: { title: string; text: string }) {
+  return <div className="card"><h3>{title}</h3><p className="muted">{text}</p></div>;
+}
+
+function TeamSync() {
+  const session = useSession();
+  const last = useLocal<SyncResult | null>('lastSync', null);
+  const prefs = usePrefs();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  const [who, setWho] = useState<string | null>(null);
+  const [teamName, setTeamName] = useState('Worship Team');
+  const [displayName, setDisplayName] = useState(prefs.member.name);
+  const [invite, setInvite] = useState('');
+  const [members, setMembers] = useState<TeamMember[]>([]);
+
+  useEffect(() => {
+    void signedInEmail().then(setWho);
+  }, [session]);
+  useEffect(() => {
+    if (session && (session.role === 'director' || session.role === 'editor')) listMembers().then(setMembers).catch(() => {});
+  }, [session]);
+
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      await fn();
+      if (ok) setMsg(ok);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doSync = () => run(async () => {
+    const r = await syncNow();
+    setMsg(describeSync(r));
+  });
+
+  if (!cloudEnabled) {
+    return (
+      <div className="card">
+        <h3>Team sync is not set up yet</h3>
+        <p className="muted">
+          This copy of AZWorship runs on this device only. To share songs and setlists with the team, the Music Director creates a free
+          Supabase project and adds its URL and key to the app (see README, "Cloud sync setup").
+        </p>
+      </div>
+    );
+  }
+
+  if (session) {
+    const isDirector = session.role === 'director';
+    return (
+      <div className="stack">
+        <div className="card">
+          <h3>{session.teamName}</h3>
+          <p>You are <strong>{session.displayName}</strong> · {session.role}{who ? ` · ${who}` : ''}</p>
+          <div className="row">
+            <button className="btn primary big" onClick={doSync} disabled={busy}>⟳ Sync now</button>
+            <span className="muted small">{describeSync(last)}{last?.at ? ` · ${new Date(last.at).toLocaleTimeString()}` : ''}</span>
+          </div>
+          {msg && <p className="ok">{msg}</p>}
+          {err && <p className="error">{err}</p>}
+        </div>
+        {session.inviteCode && (
+          <div className="card">
+            <h3>Invite your team</h3>
+            <p>Team members open AZWorship, go to Settings → Team & Sync → Join a team, and enter this code:</p>
+            <div className="invite-code">{session.inviteCode}</div>
+            {isDirector && <button className="btn small" onClick={() => run(async () => { await rotateInviteCode(); }, 'New code created. The old code no longer works.')}>Make a new code</button>}
+          </div>
+        )}
+        {members.length > 0 && (
+          <div className="card">
+            <h3>Members ({members.length})</h3>
+            <ul className="list">
+              {members.map((m) => (
+                <li key={m.id} className="list-item static">
+                  <div className="li-main"><div className="li-title">{m.display_name}</div><div className="li-sub">{m.instrument ?? ''}</div></div>
+                  {isDirector && m.id !== session.memberId ? (
+                    <>
+                      <select value={m.role} onChange={(e) => run(async () => { await setMemberRole(m.id, e.target.value as TeamMember['role']); setMembers(await listMembers()); })}>
+                        <option value="member">Member</option>
+                        <option value="editor">Editor</option>
+                        <option value="director">Director</option>
+                      </select>
+                      <button className="btn ghost small danger" onClick={() => confirm(`Remove ${m.display_name}?`) && run(async () => { await removeMember(m.id); setMembers(await listMembers()); })}>Remove</button>
+                    </>
+                  ) : (
+                    <span className="pill">{m.role}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <button className="btn ghost danger" onClick={() => confirm('Sign out of the team on this device? Songs stay on the device.') && run(signOut)}>Sign out</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="stack">
+      {err && <p className="error">{err}</p>}
+      {msg && <p className="ok">{msg}</p>}
+      <div className="card">
+        <h3>Join a team</h3>
+        <p className="muted small">For worship team members. Ask the Music Director for the invite code.</p>
+        <label>Your name<input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="e.g. Mika (keys)" /></label>
+        <label>Invite code<input value={invite} onChange={(e) => setInvite(e.target.value.toUpperCase())} placeholder="ABC123" className="mono" /></label>
+        <button className="btn primary" disabled={busy || !invite || !displayName} onClick={() => run(async () => {
+          await setPrefs((p) => ({ member: { ...p.member, name: displayName } }));
+          await joinTeam(invite, displayName);
+          await syncNow();
+        }, 'Joined! Your songs are downloading.')}>Join team</button>
+      </div>
+      <div className="card">
+        <h3>Music Director sign in</h3>
+        <p className="muted small">Sign in with email to create the team or manage it from another device. We email you a 6-digit code.</p>
+        {!who || who === '(guest device)' ? (
+          !sentTo ? (
+            <>
+              <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+              <button className="btn" disabled={busy || !email} onClick={() => run(async () => { await sendEmailCode(email); setSentTo(email); }, 'Code sent. Check your email.')}>Send code</button>
+            </>
+          ) : (
+            <>
+              <label>Code from email<input inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value.trim())} className="mono" /></label>
+              <button className="btn primary" disabled={busy || code.length < 6} onClick={() => run(async () => {
+                await verifyEmailCode(sentTo, code);
+                setWho(await signedInEmail());
+                const s = await refreshMembership();
+                if (s) await syncNow();
+              })}>Verify</button>
+              <button className="btn ghost small" onClick={() => setSentTo('')}>Use a different email</button>
+            </>
+          )
+        ) : (
+          <>
+            <p>Signed in as <strong>{who}</strong>. No team yet.</p>
+            <label>Team name<input value={teamName} onChange={(e) => setTeamName(e.target.value)} /></label>
+            <label>Your name<input value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></label>
+            <button className="btn primary" disabled={busy || !teamName || !displayName} onClick={() => run(async () => {
+              await createTeam(teamName, displayName);
+              await syncNow();
+            }, 'Team created and your songs uploaded.')}>Create team</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ColorRow({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="color-row">
+      <span>{label}</span>
+      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+function InterfaceSettings() {
+  const p = usePrefs();
+  const presets: [ThemeId, string][] = [['dark', 'Dark'], ['light', 'Light'], ['stage', 'Stage (high contrast)'], ['sepia', 'Sepia'], ['midnight', 'Midnight'], ['custom', 'Custom']];
+  const setCustom = (k: keyof ThemeColors, v: string) => setPrefs((x) => ({ theme: 'custom', custom: { ...x.custom, [k]: v } }));
+  return (
+    <div className="stack">
+      <div className="card">
+        <h3>Theme</h3>
+        <p className="muted small">Only changes this device. Your teammates keep their own look.</p>
+        <div className="theme-grid">
+          {presets.map(([id, label]) => {
+            const c = id === 'custom' ? p.custom : THEMES[id];
+            return (
+              <button key={id} className={`theme-swatch ${p.theme === id ? 'on' : ''}`} style={{ background: c.bg, color: c.text, borderColor: c.accent }} onClick={() => setPrefs({ theme: id })}>
+                <span style={{ color: c.chord, fontWeight: 700 }}>G</span> {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="card">
+        <h3>Custom colors</h3>
+        <div className="color-grid">
+          <ColorRow label="Background" value={p.custom.bg} onChange={(v) => setCustom('bg', v)} />
+          <ColorRow label="Panels" value={p.custom.surface} onChange={(v) => setCustom('surface', v)} />
+          <ColorRow label="Lyrics" value={p.custom.text} onChange={(v) => setCustom('text', v)} />
+          <ColorRow label="Chords" value={p.custom.chord} onChange={(v) => setCustom('chord', v)} />
+          <ColorRow label="Section labels" value={p.custom.section} onChange={(v) => setCustom('section', v)} />
+          <ColorRow label="Accent" value={p.custom.accent} onChange={(v) => setCustom('accent', v)} />
+          <ColorRow label="Highlight" value={p.custom.highlight} onChange={(v) => setCustom('highlight', v)} />
+          <ColorRow label="Secondary text" value={p.custom.muted} onChange={(v) => setCustom('muted', v)} />
+        </div>
+        <button className="btn small" onClick={() => setPrefs((x) => ({ custom: { ...(x.theme === 'custom' ? THEMES.dark : THEMES[x.theme]) } }))}>Copy current preset into custom</button>
+      </div>
+      <div className="card">
+        <h3>Your name and instrument</h3>
+        <div className="row">
+          <label className="grow">Name<input value={p.member.name} onChange={(e) => setPrefs({ member: { ...p.member, name: e.target.value } })} /></label>
+          <label className="grow">Instrument
+            <select value={p.member.instrument} onChange={(e) => setPrefs({ member: { ...p.member, instrument: e.target.value } })}>
+              <option value="">—</option>
+              {['Vocals', 'Acoustic guitar', 'Electric guitar', 'Keys', 'Bass', 'Drums', 'Music director'].map((i) => <option key={i}>{i}</option>)}
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DisplaySettings() {
+  const p = usePrefs();
+  const num = (k: keyof Prefs, min: number, max: number, step = 1) => (
+    <input type="range" min={min} max={max} step={step} value={p[k] as number} onChange={(e) => setPrefs({ [k]: Number(e.target.value) } as Partial<Prefs>)} />
+  );
+  return (
+    <div className="stack">
+      <div className="card">
+        <div className="form">
+          <label>Font
+            <select value={p.fontFamily} onChange={(e) => setPrefs({ fontFamily: e.target.value as Prefs['fontFamily'] })}>
+              <option value="system">System</option><option value="rounded">Rounded</option><option value="serif">Serif</option><option value="mono">Monospace</option>
+            </select>
+          </label>
+          <label>Lyric size: {p.lyricSize}px {num('lyricSize', 12, 48)}</label>
+          <label>Chord size: {p.chordSize}px {num('chordSize', 11, 44)}</label>
+          <label>Line spacing: {p.lineSpacing.toFixed(2)} {num('lineSpacing', 1, 2.2, 0.05)}</label>
+          <label className="check"><input type="checkbox" checked={p.chordsBold} onChange={(e) => setPrefs({ chordsBold: e.target.checked })} /> Bold chords</label>
+          <label>Chords
+            <select value={p.chordMode} onChange={(e) => setPrefs({ chordMode: e.target.value as Prefs['chordMode'] })}>
+              <option value="normal">Chord names</option>
+              <option value="nashville">Nashville numbers</option>
+              <option value="roots">Root notes only (bass)</option>
+              <option value="hidden">Lyrics only (vocalists)</option>
+            </select>
+          </label>
+          <label>Arrangement display
+            <select value={p.arrangementDisplay} onChange={(e) => setPrefs({ arrangementDisplay: e.target.value as Prefs['arrangementDisplay'] })}>
+              <option value="follow">Follow the arrangement order</option>
+              <option value="full">Full song as written, order shown on top</option>
+            </select>
+          </label>
+          <label className="check"><input type="checkbox" checked={p.expandRepeats} onChange={(e) => setPrefs({ expandRepeats: e.target.checked })} /> Write out repeated sections instead of showing "x2"</label>
+          <label className="check"><input type="checkbox" checked={p.twoColumns} onChange={(e) => setPrefs({ twoColumns: e.target.checked })} /> Two columns (tablets and laptops)</label>
+        </div>
+      </div>
+      <div className="card preview-card">
+        <SongRenderer song={SAMPLE} playKey={null} capo={0} sequence={null} prefs={p} />
+      </div>
+    </div>
+  );
+}
+
+function MetronomeSettings() {
+  const p = usePrefs();
+  const m = p.metronome;
+  const set = (patch: Partial<Prefs['metronome']>) => setPrefs((x) => ({ metronome: { ...x.metronome, ...patch } }));
+  return (
+    <div className="card form">
+      <label>Screen flash
+        <select value={m.flash} onChange={(e) => set({ flash: e.target.value as Prefs['metronome']['flash'] })}>
+          <option value="full">Full screen</option>
+          <option value="border">Border only</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <div className="row">
+        <label className="color-row"><span>Beat 1 color</span><input type="color" value={m.accentColor} onChange={(e) => set({ accentColor: e.target.value })} /></label>
+        <label className="color-row"><span>Other beats</span><input type="color" value={m.beatColor} onChange={(e) => set({ beatColor: e.target.value })} /></label>
+      </div>
+      <label>Flash length: {m.flashMs} ms<input type="range" min={50} max={300} value={m.flashMs} onChange={(e) => set({ flashMs: Number(e.target.value) })} /></label>
+      <label className="check"><input type="checkbox" checked={m.sound} onChange={(e) => set({ sound: e.target.checked })} /> Click sound</label>
+      <label>Click volume<input type="range" min={0.05} max={1} step={0.05} value={m.volume} onChange={(e) => set({ volume: Number(e.target.value) })} /></label>
+      <label className="check">
+        <input type="checkbox" checked={m.vibrate} disabled={!canVibrate()} onChange={(e) => set({ vibrate: e.target.checked })} /> Vibrate on each beat
+        {!canVibrate() && <span className="muted small"> (not supported on this device, e.g. iPhone)</span>}
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={m.torch} onChange={(e) => set({ torch: e.target.checked })} /> Blink the camera flashlight
+        <span className="muted small"> (Android only; asks for camera permission)</span>
+      </label>
+    </div>
+  );
+}
+
+function KeyCapture({ label, keys, onChange }: { label: string; keys: string[]; onChange: (k: string[]) => void }) {
+  const [listening, setListening] = useState(false);
+  useEffect(() => {
+    if (!listening) return;
+    const h = (e: KeyboardEvent) => {
+      e.preventDefault();
+      if (!keys.includes(e.key)) onChange([...keys, e.key]);
+      setListening(false);
+    };
+    window.addEventListener('keydown', h, { once: true });
+    return () => window.removeEventListener('keydown', h);
+  }, [listening, keys, onChange]);
+  return (
+    <div className="pedal-row">
+      <span className="grow">{label}</span>
+      {keys.map((k) => <button key={k} className="chip on" onClick={() => onChange(keys.filter((x) => x !== k))} title="Remove">{k === ' ' ? 'Space' : k} ✕</button>)}
+      <button className="chip add" onClick={() => setListening(true)}>{listening ? 'Press pedal…' : '＋ Learn'}</button>
+    </div>
+  );
+}
+
+function PedalSettings() {
+  const p = usePrefs();
+  const set = (k: keyof Prefs['pedals']) => (keys: string[]) => setPrefs((x) => ({ pedals: { ...x.pedals, [k]: keys } }));
+  return (
+    <div className="card">
+      <p className="muted small">Bluetooth page-turner pedals act like a keyboard. Tap "Learn", then press the pedal.</p>
+      <KeyCapture label="Next page" keys={p.pedals.next} onChange={set('next')} />
+      <KeyCapture label="Previous page" keys={p.pedals.prev} onChange={set('prev')} />
+      <KeyCapture label="Next song (in a setlist)" keys={p.pedals.nextSong} onChange={set('nextSong')} />
+      <KeyCapture label="Previous song" keys={p.pedals.prevSong} onChange={set('prevSong')} />
+    </div>
+  );
+}
+
+function DiagramSettings() {
+  const p = usePrefs();
+  return (
+    <div className="card form">
+      <label className="check"><input type="checkbox" checked={p.showDiagrams} onChange={(e) => setPrefs({ showDiagrams: e.target.checked })} /> Tap a chord to see its diagram</label>
+      <label>Instrument
+        <select value={p.diagramInstrument} onChange={(e) => setPrefs({ diagramInstrument: e.target.value as Prefs['diagramInstrument'] })}>
+          <option value="guitar">Guitar</option>
+          <option value="piano">Piano</option>
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function BackupSettings() {
+  const [msg, setMsg] = useState('');
+  const download = async () => {
+    const blob = new Blob([await exportBackup()], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `azworship-backup-${localDate(new Date())}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <div className="card">
+      <h3>Backup</h3>
+      <p className="muted small">Download every song, arrangement, folder and setlist as one file. Restoring merges it back in.</p>
+      <div className="row">
+        <button className="btn" onClick={download}>Download backup</button>
+        <label className="btn">
+          Restore from file
+          <input type="file" accept=".json" hidden onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            try { setMsg(`Restored ${await importBackup(await f.text())} songs.`); } catch (err) { setMsg((err as Error).message); }
+          }} />
+        </label>
+      </div>
+      {msg && <p>{msg}</p>}
+    </div>
+  );
+}
+
+function About() {
+  return (
+    <div className="card">
+      <h3>AZWorship</h3>
+      <p className="muted">Version 0.1 (Phase 1). Chord charts, arrangements, setlists, themes, metronome and team sync.</p>
+      <p className="muted small">Install on your phone: iPhone: Safari → Share → Add to Home Screen. Android: Chrome → ⋮ → Install app.</p>
+    </div>
+  );
+}
