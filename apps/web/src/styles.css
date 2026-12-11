@@ -296,3 +296,16 @@ label.check.big { font-weight: 600; }
 .ended-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
 .code-input { width: 90px; font-size: 18px; text-align: center; letter-spacing: .15em; }
 .rejoin-card .btn.big { width: 100%; }
+
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button { background: transparent; color: var(--muted); border: 0; padding: 6px 12px; font-weight: 700; cursor: pointer; }
+.seg button.on { background: var(--accent, #3b82f6); color: #fff; }
+.host-live-chart [data-block] { scroll-margin-top: 64px; }
+.host-cue-now { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 10px; border: 2px dashed var(--border); min-height: 44px; }
+.host-cue-now:not(.idle) { border-style: solid; font-size: 17px; animation: cue-pulse 1s ease-in-out infinite alternate; }
+.host-cue-now.tone-go { border-color: #22c55e; background: rgba(34,197,94,.15); }
+.host-cue-now.tone-stop { border-color: #ef4444; background: rgba(239,68,68,.15); }
+.host-cue-now.tone-info { border-color: #3b82f6; background: rgba(59,130,246,.15); }
+@keyframes cue-pulse { from { box-shadow: 0 0 0 0 rgba(255,255,255,0); } to { box-shadow: 0 0 0 4px rgba(255,255,255,.12); } }
+.cue-btn.sent { outline: 3px solid #fff; outline-offset: 2px; transform: scale(1.04); }
+.host-cue-now.tone-warn { border-color: #facc15; background: rgba(250,204,21,.15); }

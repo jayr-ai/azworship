@@ -15,6 +15,7 @@ import { BeatDots, LiveBeat } from '../live/LiveBeat';
 import { itemLabel, setlistToLive, toLiveSong } from '../live/liveSong';
 import { createTapTempo } from '../metronome';
 import { formatServiceDate } from '../repo';
+import { FollowSong, useShownCue } from './LiveFollow';
 
 interface HostInfo {
   session: string;
@@ -90,6 +91,8 @@ function HostConsole({ info }: { info: HostInfo }) {
   const [beat, setBeat] = useState<number | null>(null);
   const [clickSound, setClickSound] = useState(false);
   const [customCue, setCustomCue] = useState('');
+  /** Middle column: the live chart (follows the sections you press) or the song you are preparing. */
+  const [chart, setChart] = useState<'live' | 'preview'>('live');
   const customCues = useLocal<string[]>('hostCustomCues', []);
   const tap = useRef(createTapTempo());
 
@@ -109,6 +112,7 @@ function HostConsole({ info }: { info: HostInfo }) {
   const sortedSets = useMemo(() => setlists.slice().sort((a, b) => (b.serviceDate ?? '').localeCompare(a.serviceDate ?? '')), [setlists]);
 
   const pickPreview = (s: Song, key?: string | null, arr?: string) => {
+    setChart('preview');
     setPreviewId(s.id);
     setPreviewKey(key ?? s.playKey ?? s.key);
     setPreviewArr(arr ?? 'default');
@@ -125,6 +129,7 @@ function HostConsole({ info }: { info: HostInfo }) {
     if (!preview || !conn) return;
     const ls = await toLiveSong(preview, previewArr === 'default' ? null : previewArr);
     conn.command({ type: 'deploy', song: ls, key: previewKey });
+    setChart('live');
   };
 
   const sendSetlist = async (id: string, index: number | null = 0) => {
@@ -136,6 +141,9 @@ function HostConsole({ info }: { info: HostInfo }) {
   const blocks = useMemo(() => liveBlocks(live?.song ?? null), [live?.song]);
   const cmd = conn ? conn.command.bind(conn) : () => {};
   const cue = (text: string, tone: CueTone = 'go') => cmd({ type: 'cue', text, tone });
+  const serverNow = () => conn?.serverNow() ?? Date.now();
+  const [shownCue, setShownCue] = useShownCue(live?.cue, serverNow);
+  const cueOn = live?.cue && shownCue === live.cue.id ? live.cue : null;
 
   const moveBlock = (d: number) => {
     if (!blocks.length) return;
@@ -256,8 +264,12 @@ function HostConsole({ info }: { info: HostInfo }) {
         {/* Preview */}
         <section className="host-col host-preview">
           <div className="host-col-head">
-            <span className="muted small">PREVIEW (only you see this)</span>
-            {preview && (
+            <span className="seg">
+              <button className={chart === 'live' ? 'on' : ''} onClick={() => setChart('live')}>● Live chart</button>
+              <button className={chart === 'preview' ? 'on' : ''} onClick={() => setChart('preview')}>Preview</button>
+            </span>
+            {chart === 'live' && <span className="muted small">What the phones see, following your sections</span>}
+            {chart === 'preview' && preview && (
               <>
                 <select value={previewKey ?? preview.key} onChange={(e) => setPreviewKey(e.target.value)} title="Key">
                   {previewKeys.map((k) => <option key={k}>{k}</option>)}
@@ -271,8 +283,16 @@ function HostConsole({ info }: { info: HostInfo }) {
               </>
             )}
           </div>
-          {preview ? (
+          {chart === 'live' ? (
+            live?.song ? (
+              <div className="host-chart host-live-chart">
+                <h2>{live.song.title} <span className="muted small">Key {live.key ?? live.song.key}</span></h2>
+                <FollowSong song={live.song} playKey={live.key} capo={0} prefs={{ ...prefs, lyricSize: 17, chordSize: 15 }} active={live.section ?? null} />
+              </div>
+            ) : <p className="muted">Nothing live yet. Pick a song, then press <strong>Deploy</strong>.</p>
+          ) : preview ? (
             <div className="host-chart">
+              <span className="muted small">PREVIEW (only you see this)</span>
               <h2>{preview.title} <span className="muted small">{preview.artist}</span></h2>
               <SongRenderer song={preview} playKey={previewKey} capo={0} sequence={previewSequence} prefs={{ ...prefs, lyricSize: 15, chordSize: 14, arrangementDisplay: 'follow', expandRepeats: false }} />
             </div>
@@ -325,14 +345,22 @@ function HostConsole({ info }: { info: HostInfo }) {
           )}
 
           <h4>Cues</h4>
+          <div className={`host-cue-now ${cueOn ? `tone-${cueOn.tone}` : 'idle'}`}>
+            {cueOn ? (
+              <>
+                <span>📣 On phones now: <strong>{cueOn.text}</strong></span>
+                <button className="btn small" onClick={() => { cmd({ type: 'cue', text: null }); setShownCue(null); }}>Clear</button>
+              </>
+            ) : <span className="muted small">No cue showing. Press a cue to flash it on every phone (about 6 seconds).</span>}
+          </div>
           <div className="cue-grid">
             {DEFAULT_CUES.map((c) => (
-              <button key={c.text} className={`cue-btn tone-${c.tone}`} onClick={() => cue(c.text, c.tone)}>
+              <button key={c.text} className={`cue-btn tone-${c.tone} ${cueOn?.text === c.text ? 'sent' : ''}`} onClick={() => cue(c.text, c.tone)}>
                 <kbd>{c.key}</kbd>{c.text}
               </button>
             ))}
             {customCues.map((c) => (
-              <button key={c} className="cue-btn tone-info" onClick={() => cue(c, 'info')} onContextMenu={(e) => { e.preventDefault(); void setLocal('hostCustomCues', customCues.filter((x) => x !== c)); }} title="Right-click to remove">
+              <button key={c} className={`cue-btn tone-info ${cueOn?.text === c ? 'sent' : ''}`} onClick={() => cue(c, 'info')} onContextMenu={(e) => { e.preventDefault(); void setLocal('hostCustomCues', customCues.filter((x) => x !== c)); }} title="Right-click to remove">
                 {c}
               </button>
             ))}

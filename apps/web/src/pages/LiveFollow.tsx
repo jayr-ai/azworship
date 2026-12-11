@@ -38,8 +38,8 @@ function StatusDot({ snap }: { snap: LiveSnapshot | null }) {
   return <span className={`live-status ${st}`}><span className="pulse" />{label}</span>;
 }
 
-function CueBanner({ state, serverNow }: { state: LiveState | null; serverNow: () => number }) {
-  const cue = state?.cue;
+/** Id of the cue phones are showing right now (they hide it after about 6 s), or null. */
+export function useShownCue(cue: LiveState['cue'] | undefined, serverNow: () => number): [number | null, (v: number | null) => void] {
   const [visible, setVisible] = useState<number | null>(null);
   useEffect(() => {
     if (!cue) return setVisible(null);
@@ -50,6 +50,12 @@ function CueBanner({ state, serverNow }: { state: LiveState | null; serverNow: (
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cue?.id]);
+  return [visible, setVisible];
+}
+
+function CueBanner({ state, serverNow }: { state: LiveState | null; serverNow: () => number }) {
+  const cue = state?.cue;
+  const [visible, setVisible] = useShownCue(cue, serverNow);
   if (!cue || visible !== cue.id) return null;
   return (
     <div className={`cue-banner tone-${cue.tone}`} onClick={() => setVisible(null)}>
@@ -216,6 +222,14 @@ function LiveView({ session, prefs, stage }: { session: string; prefs: Prefs; st
             <button className="btn small" onClick={() => setPrefs((p) => ({ lyricSize: Math.min(48, p.lyricSize + 2), chordSize: Math.min(44, p.chordSize + 2) }))}>A+</button>
             <button className="btn small" onClick={cycleView}>{VIEWS.find((v) => v.id === view)?.label}</button>
             <button className={`btn small ${sound ? 'primary' : ''}`} onClick={() => setSound(!sound)}>{sound ? '🔊 Click on' : '🔇 Click off'}</button>
+            {sound && (
+              <>
+                <span title="If the click sounds late compared with the flash, make it earlier">Click timing</span>
+                <button className="btn small" onClick={() => setPrefs((p) => ({ metronome: { ...p.metronome, audioOffset: (p.metronome.audioOffset ?? 0) - 10 } }))}>Later</button>
+                <span className="mono">{(prefs.metronome.audioOffset ?? 0) > 0 ? `${prefs.metronome.audioOffset} ms earlier` : (prefs.metronome.audioOffset ?? 0) < 0 ? `${-(prefs.metronome.audioOffset ?? 0)} ms later` : 'auto'}</span>
+                <button className="btn small" onClick={() => setPrefs((p) => ({ metronome: { ...p.metronome, audioOffset: (p.metronome.audioOffset ?? 0) + 10 } }))}>Earlier</button>
+              </>
+            )}
           </div>
         )}
       </header>
@@ -281,13 +295,14 @@ function EndedBanner({ message, retry }: { message: string | null; retry: () => 
   );
 }
 
-function FollowSong({ song, playKey, capo, prefs, active }: { song: NonNullable<LiveState['song']>; playKey: string | null; capo: number; prefs: Prefs; active: number | null }) {
+export function FollowSong({ song, playKey, capo, prefs, active }: { song: NonNullable<LiveState['song']>; playKey: string | null; capo: number; prefs: Prefs; active: number | null }) {
   const s = useMemo(() => asSong(song), [song]);
   // Live always follows the Host's arrangement, one block per entry, so section numbers match the Host.
   const livePrefs = useMemo(() => ({ ...prefs, arrangementDisplay: 'follow' as const, expandRepeats: false }), [prefs]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     window.scrollTo({ top: 0 });
+    ref.current?.closest('.host-col')?.scrollTo({ top: 0 });
   }, [song.id]);
   useEffect(() => {
     if (active == null) return;

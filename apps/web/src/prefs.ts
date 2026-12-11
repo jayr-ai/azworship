@@ -40,6 +40,8 @@ export interface Prefs {
     vibrate: boolean;
     torch: boolean;
     volume: number;
+    /** Play the click this many ms earlier, to cancel this device's speaker delay. */
+    audioOffset?: number;
   };
   pedals: { next: string[]; prev: string[]; nextSong: string[]; prevSong: string[] };
   autoScrollSpeed: number;

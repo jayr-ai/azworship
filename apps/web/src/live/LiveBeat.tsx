@@ -13,7 +13,29 @@ interface Props {
   onBeat?: (beat: number) => void;
 }
 
-const AUDIO_LEAD_MS = 90;
+// Wake this early: room to schedule the click ahead of the beat when the speaker lags.
+const AUDIO_LEAD_MS = 350;
+
+/**
+ * Audio-clock time at which a sound must start so it is HEARD `msFromNow` ms from now.
+ * Phones (especially Android and Bluetooth) output audio 50-300 ms after it is scheduled;
+ * getOutputTimestamp / outputLatency tell us by how much.
+ */
+function audioTimeFor(ctx: AudioContext, msFromNow: number, nudgeMs: number): number {
+  const perfTarget = performance.now() + msFromNow - nudgeMs;
+  let t: number | null = null;
+  try {
+    const ts = ctx.getOutputTimestamp?.();
+    if (ts && ts.contextTime && ts.performanceTime) t = ts.contextTime + (perfTarget - ts.performanceTime) / 1000;
+  } catch {
+    /* not supported */
+  }
+  if (t == null) {
+    const lat = (ctx as AudioContext & { outputLatency?: number }).outputLatency || ctx.baseLatency || 0;
+    t = ctx.currentTime + (msFromNow - nudgeMs) / 1000 - lat;
+  }
+  return Math.max(ctx.currentTime, t);
+}
 
 export function LiveBeat({ metro, serverNow, prefs, sound, vibrate, onBeat }: Props) {
   const [beat, setBeat] = useState<{ n: number; accent: boolean; id: number } | null>(null);
@@ -56,7 +78,7 @@ export function LiveBeat({ metro, serverNow, prefs, sound, vibrate, onBeat }: Pr
         const idx = n % perBar;
         const ctx = ctxRef.current;
         if (sound && ctx) {
-          const t = ctx.currentTime + Math.max(0, left) / 1000;
+          const t = audioTimeFor(ctx, Math.max(0, left), m.audioOffset ?? 0);
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.frequency.value = idx === 0 ? 1760 : 1100;
@@ -82,7 +104,7 @@ export function LiveBeat({ metro, serverNow, prefs, sound, vibrate, onBeat }: Pr
       stopped = true;
       clearTimeout(timer);
     };
-  }, [metro.running, metro.bpm, metro.timeSignature, metro.startAt, sound, vibrate, m.volume]);
+  }, [metro.running, metro.bpm, metro.timeSignature, metro.startAt, sound, vibrate, m.volume, m.audioOffset]);
 
   if (!metro.running || !beat || m.flash === 'off') return null;
   return (
