@@ -211,7 +211,11 @@ function LiveView({ session, prefs, stage }: { session: string; prefs: Prefs; st
         )}
       </header>
 
-      {snap?.status === 'ended' && <div className="live-banner bad">{snap.error}</div>}
+      {snap?.status === 'ended' && (
+        <div className="live-banner bad">
+          {snap.error} <button className="btn small" onClick={() => location.reload()}>Try again</button>
+        </div>
+      )}
       {snap?.status === 'reconnecting' && <div className="live-banner warn">Connection lost. Showing the last song while reconnecting…</div>}
 
       <main className="live-body">

@@ -28,14 +28,22 @@ export interface LiveIdentity {
 
 const CLIENT_ID_KEY = 'az-live-client-id';
 const LAST_STATE_KEY = 'az-live-last-state';
+const TAB_ID_KEY = 'az-live-tab-id';
 
+/** One id per browser tab: a reload keeps it (so the Host replaces the old connection),
+ * but a second tab of the same phone gets its own id instead of kicking the first one off. */
 function clientId(): string {
-  let id = localStorage.getItem(CLIENT_ID_KEY);
-  if (!id) {
-    id = newId();
-    localStorage.setItem(CLIENT_ID_KEY, id);
+  let device = localStorage.getItem(CLIENT_ID_KEY);
+  if (!device) {
+    device = newId();
+    localStorage.setItem(CLIENT_ID_KEY, device);
   }
-  return id;
+  let tab = sessionStorage.getItem(TAB_ID_KEY);
+  if (!tab) {
+    tab = newId().slice(0, 8);
+    sessionStorage.setItem(TAB_ID_KEY, tab);
+  }
+  return `${device}:${tab}`;
 }
 
 export function wsUrlFor(loc: Location = window.location): string {
