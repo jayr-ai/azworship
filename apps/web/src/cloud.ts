@@ -50,6 +50,21 @@ export async function sendEmailCode(email: string): Promise<void> {
   if (error) throw error;
 }
 
+/** Sign in with the password set on another device (no email needed, so no email rate limit). */
+export async function signInWithPassword(email: string, password: string): Promise<void> {
+  if (!supabase) throw new Error('Cloud sync is not configured.');
+  const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong email or password. Set the password first on a device where you are already signed in.' : error.message);
+}
+
+/** Add or change the password of the signed-in account. */
+export async function setAccountPassword(password: string): Promise<void> {
+  if (!supabase) throw new Error('Cloud sync is not configured.');
+  if (password.length < 8) throw new Error('Use at least 8 characters.');
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw error;
+}
+
 export async function verifyEmailCode(email: string, token: string): Promise<void> {
   if (!supabase) throw new Error('Cloud sync is not configured.');
   // The free Supabase email only has a link. Pasting that link works too (handy in the Mac app

@@ -5,8 +5,7 @@ import { setPrefs, THEMES, usePrefs, useLocal, type Prefs, type ThemeColors, typ
 import { exportBackup, importBackup, localDate } from '../repo';
 import {
   cloudEnabled, createTeam, describeSync, joinTeam, listMembers, refreshMembership, removeMember, rotateInviteCode,
-  sendEmailCode, setMemberRole, signOut, signedInEmail, syncNow, verifyEmailCode, type SyncResult, type TeamMember,
-} from '../cloud';
+  sendEmailCode, setMemberRole, signOut, signedInEmail, syncNow, verifyEmailCode, type SyncResult, type TeamMember, signInWithPassword, setAccountPassword } from '../cloud';
 import { useSession } from '../hooks';
 import { SongRenderer } from '../components/SongRenderer';
 import { canVibrate } from '../metronome';
@@ -70,6 +69,8 @@ function TeamSync() {
   const [displayName, setDisplayName] = useState(prefs.member.name);
   const [invite, setInvite] = useState('');
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [password, setPassword] = useState('');
+  const [usePassword, setUsePassword] = useState(true);
 
   useEffect(() => {
     void signedInEmail().then(setWho);
@@ -155,6 +156,14 @@ function TeamSync() {
             </ul>
           </div>
         )}
+        {who && who !== '(guest device)' && (
+          <div className="card">
+            <h3>Password for your other devices</h3>
+            <p className="muted small">Set a password once, then sign in on the Mac Host app (or a new phone) with your email and this password. No email link needed.</p>
+            <label>New password<input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+            <button className="btn" disabled={busy || password.length < 8} onClick={() => run(async () => { await setAccountPassword(password); setPassword(''); }, 'Password saved. Use it with your email on your other devices.')}>Save password</button>
+          </div>
+        )}
         <button className="btn ghost danger" onClick={() => confirm('Sign out of the team on this device? Songs stay on the device.') && run(signOut)}>Sign out</button>
       </div>
     );
@@ -177,12 +186,28 @@ function TeamSync() {
       </div>
       <div className="card">
         <h3>Music Director sign in</h3>
-        <p className="muted small">Sign in with email to create the team or manage it. We email you a sign-in link: open it on this same computer or phone, in the same browser.</p>
+        <p className="muted small">{usePassword ? 'Sign in with your email and the password you set in Team & Sync on a device where you are already signed in.' : 'We email you a sign-in link: open it on this same computer or phone, in the same browser.'}</p>
         {!who || who === '(guest device)' ? (
-          !sentTo ? (
+          usePassword ? (
+            <>
+              <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+              <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && email && password && document.getElementById('pw-signin')?.click()} /></label>
+              <button id="pw-signin" className="btn primary" disabled={busy || !email || !password} onClick={() => run(async () => {
+                await signInWithPassword(email, password);
+                setPassword('');
+                setWho(await signedInEmail());
+                const s = await refreshMembership();
+                if (s) await syncNow();
+              }, 'Signed in.')}>Sign in</button>
+              <button className="btn ghost small" onClick={() => setUsePassword(false)}>No password yet? Email me a sign-in link</button>
+            </>
+          ) : !sentTo ? (
             <>
               <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
               <button className="btn" disabled={busy || !email} onClick={() => run(async () => { await sendEmailCode(email); setSentTo(email); }, 'Sign-in link sent. Check your email (and spam).')}>Email me a sign-in link</button>
+              <p className="muted small">The free email service allows only a few sign-in emails per hour.</p>
+              <button className="btn ghost small" onClick={() => setUsePassword(true)}>Sign in with a password instead</button>
             </>
           ) : (
             <>
