@@ -13,6 +13,9 @@ interface Props {
   onChordTap?: (chord: string) => void;
   activeSection?: string | null;
   onSectionTap?: (id: string) => void;
+  /** Live Mode: highlight by block position (repeats of the same section are separate blocks). */
+  activeBlock?: number | null;
+  onBlockTap?: (index: number) => void;
 }
 
 export function useRenderedSections(song: Song, playKey: string | null, capo: number, sequence: ArrangementItem[] | null, prefs: Prefs) {
@@ -55,17 +58,18 @@ function LineView({ line, onChordTap }: { line: Line; onChordTap?: (c: string) =
   );
 }
 
-export function SongRenderer({ song, playKey, capo, sequence, prefs, onChordTap, activeSection, onSectionTap }: Props) {
+export function SongRenderer({ song, playKey, capo, sequence, prefs, onChordTap, activeSection, onSectionTap, activeBlock, onBlockTap }: Props) {
   const { blocks } = useRenderedSections(song, playKey, capo, sequence, prefs);
   const hasChords = prefs.chordMode !== 'hidden';
   return (
     <div className={`song-body ${prefs.twoColumns ? 'two-col' : ''} ${hasChords ? '' : 'no-chords'}`}>
-      {blocks.map(({ section, repeat, key }) => (
+      {blocks.map(({ section, repeat, key }, i) => (
         <section
           key={key}
-          className={`sec ${activeSection === section.id ? 'active' : ''}`}
+          className={`sec ${activeSection === section.id || activeBlock === i ? 'active' : ''}`}
           data-section={section.id}
-          onClick={onSectionTap ? () => onSectionTap(section.id) : undefined}
+          data-block={i}
+          onClick={onBlockTap ? () => onBlockTap(i) : onSectionTap ? () => onSectionTap(section.id) : undefined}
         >
           {section.label && (
             <div className="sec-label">

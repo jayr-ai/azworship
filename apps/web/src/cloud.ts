@@ -52,7 +52,19 @@ export async function sendEmailCode(email: string): Promise<void> {
 
 export async function verifyEmailCode(email: string, token: string): Promise<void> {
   if (!supabase) throw new Error('Cloud sync is not configured.');
-  const { error } = await supabase.auth.verifyOtp({ email, token, type: 'email' });
+  // The free Supabase email only has a link. Pasting that link works too (handy in the Mac app
+  // and on iPhone, where email links open Safari instead of the installed app).
+  const t = token.trim();
+  if (/^https?:\/\//.test(t)) {
+    const u = new URL(t);
+    const tokenHash = u.searchParams.get('token') ?? u.searchParams.get('token_hash');
+    const type = (u.searchParams.get('type') ?? 'magiclink') as 'magiclink' | 'signup' | 'email';
+    if (!tokenHash) throw new Error('That link has no sign-in token. Copy the whole "Sign in" link from the email.');
+    const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+    if (error) throw error;
+    return;
+  }
+  const { error } = await supabase.auth.verifyOtp({ email, token: t, type: 'email' });
   if (error) throw error;
 }
 

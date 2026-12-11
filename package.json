@@ -12,8 +12,12 @@
     "build": "npm run build -w apps/web",
     "preview": "npm run preview -w apps/web",
     "test": "vitest run",
-    "typecheck": "tsc -p packages/core && tsc -p apps/web --noEmit",
-    "test:db": "node supabase/tests/rls-check.mjs"
+    "typecheck": "tsc -p packages/core && tsc -p apps/web --noEmit && tsc -p apps/host",
+    "test:db": "node supabase/tests/rls-check.mjs",
+    "host:serve": "npm run build:host -w apps/web && npm run serve -w apps/host",
+    "host:app": "npm run build:host -w apps/web && npm run app -w apps/host",
+    "host:dist": "npm run build:host -w apps/web && npm run dist -w apps/host",
+    "host:loadtest": "npm run loadtest -w apps/host"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",

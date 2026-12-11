@@ -8,10 +8,17 @@ import { SongEditPage } from './pages/SongEdit';
 import { SetlistEditPage, SetlistsPage } from './pages/Setlists';
 import { ImportPage } from './pages/Import';
 import { SettingsPage } from './pages/Settings';
+import { LiveFollowPage } from './pages/LiveFollow';
+import { HostConsolePage } from './pages/HostConsole';
+import { JoinLivePage } from './pages/JoinLive';
+
+/** True inside AZWorship Host (the Mac app serves the web app on port 7777). */
+const isLivePageOrigin = typeof location !== 'undefined' && location.port === '7777' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+export const isHostApp = typeof location !== 'undefined' && location.port === '7777' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 
 function Shell() {
   const loc = useLocation();
-  const immersive = /^\/(song\/[^/]+$|set\/)/.test(loc.pathname);
+  const immersive = /^\/(song\/[^/]+$|set\/|live|stage|host)/.test(loc.pathname);
   return (
     <div className={`app ${immersive ? 'immersive' : ''}`}>
       <main className="main">
@@ -25,6 +32,10 @@ function Shell() {
           <Route path="/set/:setId/:index" element={<SetPlayerPage />} />
           <Route path="/import" element={<ImportPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/join" element={<JoinLivePage />} />
+          <Route path="/live" element={<LiveFollowPage />} />
+          <Route path="/stage" element={<LiveFollowPage stage />} />
+          <Route path="/host" element={<HostConsolePage />} />
           <Route path="*" element={<Library />} />
         </Routes>
       </main>
@@ -32,6 +43,7 @@ function Shell() {
         <nav className="bottom-nav">
           <NavLink to="/" end>♪<span>Songs</span></NavLink>
           <NavLink to="/sets">☰<span>Sets</span></NavLink>
+          <NavLink to={isHostApp ? '/host' : '/join'}>◉<span>Live</span></NavLink>
           <NavLink to="/settings">⚙︎<span>Settings</span></NavLink>
         </nav>
       )}
@@ -42,7 +54,8 @@ function Shell() {
 export function App() {
   const prefs = usePrefs();
   useEffect(() => applyTheme(prefs), [prefs]);
-  useEffect(() => startAutoSync(), []);
+  // Phones on the live page (served by the Host over Wi-Fi) are guests: no cloud sync there.
+  useEffect(() => (isLivePageOrigin ? undefined : startAutoSync()), []);
   return (
     <HashRouter>
       <Shell />

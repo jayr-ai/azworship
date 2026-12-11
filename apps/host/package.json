@@ -1,0 +1,25 @@
+{
+  "name": "@azworship/host",
+  "private": true,
+  "version": "0.2.0",
+  "description": "AZWorship Host: Live Mode server for the Music Director's Mac",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build:server": "node scripts/build.mjs",
+    "serve": "npm run build:server && node dist/serve.cjs",
+    "loadtest": "node scripts/loadtest.mjs",
+    "app": "npm run build:server && electron .",
+    "dist": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@azworship/core": "*",
+    "@types/ws": "^8.5.12",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  },
+  "author": "AZWorship"
+}

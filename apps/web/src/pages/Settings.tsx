@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { blankSong } from '@azworship/core';
 import { setPrefs, THEMES, usePrefs, useLocal, type Prefs, type ThemeColors, type ThemeId } from '../prefs';
@@ -29,12 +30,23 @@ export function SettingsPage() {
       {section === 'interface' && <InterfaceSettings />}
       {section === 'display' && <DisplaySettings />}
       {section === 'metronome' && <MetronomeSettings />}
-      {section === 'live' && <Soon title="Live Buttons" text="Live Mode (the Music Director controls everyone's screen over local Wi-Fi) arrives in Phase 2. Cue buttons like REPEAT CHORUS and GO TO BRIDGE will be configured here." />}
+      {section === 'live' && <LiveSettings />}
       {section === 'pedals' && <PedalSettings />}
       {section === 'diagrams' && <DiagramSettings />}
       {section === 'printing' && <Soon title="Printing" text="PDF export of chord charts, lyric sheets and Nashville number charts arrives in Phase 3. For now use your browser's Print from a song." />}
       {section === 'backup' && <BackupSettings />}
       {section === 'about' && <About />}
+    </div>
+  );
+}
+
+function LiveSettings() {
+  return (
+    <div className="card">
+      <h3>Live Mode</h3>
+      <p className="muted">During a service the Music Director's Mac runs <strong>AZWorship Host</strong>. Join it to follow along: songs, the highlighted section, cue banners and a metronome flash that is in sync on every phone. Works on the church Wi-Fi or a travel router, no internet needed.</p>
+      <Link className="btn primary" to="/join">Join Live</Link>
+      <p className="muted small">Your theme, text size, chord view and name come with you when you join from here. Cue buttons (REPEAT CHORUS, GO TO BRIDGE…) are sent from the Host; custom cues are added on the Host.</p>
     </div>
   );
 }
@@ -174,8 +186,8 @@ function TeamSync() {
             </>
           ) : (
             <>
-              <p className="small">We sent a link to <strong>{sentTo}</strong>. Open it on this device; AZWorship opens signed in. Then go to Settings → Team &amp; Sync to create the team. If your email shows a 6-digit code instead, enter it below.</p>
-              <label>Code from email (optional)<input inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value.trim())} className="mono" /></label>
+              <p className="small">We sent a link to <strong>{sentTo}</strong>. Open it on this device; AZWorship opens signed in. In the Mac Host app (or if the link opens the wrong browser), right-click the email's “Sign in” link, choose Copy Link, and paste it below.</p>
+              <label>Paste the sign-in link (or a 6-digit code)<input value={code} onChange={(e) => setCode(e.target.value.trim())} className="mono" /></label>
               <button className="btn primary" disabled={busy || code.length < 6} onClick={() => run(async () => {
                 await verifyEmailCode(sentTo, code);
                 setWho(await signedInEmail());

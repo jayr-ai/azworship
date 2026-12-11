@@ -3,8 +3,8 @@
 Chord charts, arrangements, setlists, a flashing metronome and team sync for a church worship team.
 It's a free installable web app (PWA): no App Store, works offline, and runs on iPhone, Android and Mac.
 
-**Status: Phase 1** (core app + cloud sync). Phase 2 (offline Live Mode controlled from the Music Director's Mac) and
-Phase 3 (premium features) are specified in [docs/AZWORSHIP_BUILD_PROMPT.md](docs/AZWORSHIP_BUILD_PROMPT.md).
+**Status: Phase 2** (core app + cloud sync + offline Live Mode from the Music Director's Mac). Phase 3 (premium features)
+is specified in [docs/AZWORSHIP_BUILD_PROMPT.md](docs/AZWORSHIP_BUILD_PROMPT.md).
 
 ## What's in Phase 1
 
@@ -21,11 +21,70 @@ Phase 3 (premium features) are specified in [docs/AZWORSHIP_BUILD_PROMPT.md](doc
 - **Team sync** (Supabase, free tier): the director and editors edit; members get updates with the Sync button or automatically
 - Bluetooth page-turner pedals (learn any key), screen stays awake on song pages
 
+## Live Mode (Phase 2)
+
+The Music Director's Mac runs **AZWorship Host**. Phones follow it over the local Wi-Fi, **no internet needed**:
+
+- **Deploy**: prepare any song privately in the Preview pane (key, arrangement), press **Deploy** (or Enter) and it appears on every phone.
+  This is how an unplanned song is handled: the pastor starts it, you find it, deploy.
+- **Live setlist** with Now/Next on every phone; ←/→ (or a pedal) moves through it.
+- **Section highlight**: tap V1, C, B… on the Mac; the section lights up and scrolls into view on every phone.
+- **Cue banners**: REPEAT CHORUS, GO TO BRIDGE, LAST TIME, SOFT, BUILD, KEY UP, HOLD / VAMP, ENDING (keys 1-8), plus your own.
+- **Synced metronome**: every phone flashes on the same beat (clocks are matched NTP-style). Click sound optional per phone.
+- **Key changes** go live; each member's own capo, theme, text size and chord view still apply.
+- **Follow / Free**: a member can browse ahead; **Back to Live** returns them.
+- **Stage display** (`/stage`): huge lyrics of the current section, next line, clock and cues for a tablet or TV.
+- **Presence**: who is connected, their instrument, and a ✓ when their screen shows the latest change.
+- Phones reconnect by themselves (Wi-Fi off/on, screen lock) and the Host restores its session after a restart.
+
+### Install the Host on the Mac
+
+```bash
+npm install
+npm run host:dist     # builds apps/host/release/AZWorship Host-<version>-arm64.dmg (Apple Silicon)
+```
+
+Open the .dmg and drag **AZWorship Host** to Applications. The app is not signed (no paid Apple account), so the
+first time: right-click the app → **Open** → **Open**. If macOS asks whether it may accept incoming network
+connections, choose **Allow** (phones cannot connect otherwise).
+
+The Host has its own copy of the library. In the Host: **Edit library** → Settings → Team & Sync → Music Director sign in.
+Supabase emails a link; right-click **Sign in** in the email → **Copy Link** → paste it into the box. Then Sync.
+Songs can also be added on the Host while offline and deployed straight away.
+
+For testing without Electron: `npm run host:serve` (console at http://localhost:7777/#/host).
+Load test: `npm run host:loadtest -- --clients 30` with the Host running.
+
+### Joining from a phone
+
+- **Members**: AZWorship → **Live** tab (or Join Live) → scan the QR code on the Mac. Their theme, text size and
+  chord view come along.
+- **Guests** (visiting musicians, no app): scan the QR with the phone camera, type a name, done.
+
+The live page is served by the Mac over plain HTTP (`http://<mac-ip>:7777/live?s=CODE`). That is deliberate: the
+installed app is on HTTPS and browsers block HTTPS pages from talking to a local `ws://` address.
+
+### Network setup
+
+Phones and the Mac must be on the **same Wi-Fi**. Use **Network test** in the Host: scan its QR with a phone;
+if the phone shows ✅ the network is fine.
+
+- **Church Wi-Fi**: works if the router does not use *client / AP isolation* (common on guest networks). If the
+  Network test fails, ask for isolation to be turned off for that network, or use a travel router.
+- **Travel router (recommended)**: a small router that lives in the team bag (for example a GL.iNet model),
+  no internet needed. In its admin page add a **DHCP reservation** for the Mac so it always gets the same address
+  (the QR code then never changes between Sundays). Everyone joins that Wi-Fi during the service.
+- Screen sleep: on the live page the screen is kept awake with a silent video where the browser allows it.
+  If a phone still dims, raise its Auto-Lock time for the service.
+
+Protocol details: [docs/LIVE_PROTOCOL.md](docs/LIVE_PROTOCOL.md).
+
 ## Project layout
 
 ```
 packages/core     Pure TypeScript: chords, transposing, ChordPro parser, arrangements, smart paste, SongbookPro importer
-apps/web          React + Vite PWA (IndexedDB via Dexie for offline data)
+apps/web          React + Vite PWA (IndexedDB via Dexie for offline data), incl. Live follower, stage and Host console
+apps/host         AZWorship Host: Live server (Node + ws) and the Electron Mac app
 supabase/         Database schema with row-level security, plus a local check of the security rules
 docs/             Build prompt (all phases) and the SongbookPro backup format spec
 ```

@@ -85,6 +85,7 @@ export function Library() {
     <div className="page">
       <header className="page-head">
         <h1>Songs</h1>
+        <Link className="btn small" to="/join" title="Follow the Music Director's Mac">◉ Join Live</Link>
         {canEdit && (
           <div className="menu-wrap">
             <button className="btn primary round" onClick={() => setMenu((m) => !m)} aria-label="Add">＋</button>

@@ -1,0 +1,301 @@
+// Follower view (every musician's phone) and Stage monitor (/stage).
+// The Host decides WHAT is shown; this device's own prefs decide HOW.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  decodeJoinPrefs, nextUp, parseChordPro, resolveArrangement, transposeKey,
+  type LiveSetItem, type LiveState, type Song,
+} from '@azworship/core';
+import { setPrefs, usePrefs, type Prefs } from '../prefs';
+import { SongRenderer } from '../components/SongRenderer';
+import { useLive } from '../live/useLive';
+import { LiveBeat } from '../live/LiveBeat';
+import { itemLabel } from '../live/liveSong';
+import { startKeepAwake, useKeepAwakeOnVisible } from '../live/keepAwake';
+import type { LiveSnapshot } from '../live/connection';
+
+const VIEWS: { id: string; label: string; chordMode: Prefs['chordMode'] }[] = [
+  { id: 'chords', label: 'Chords', chordMode: 'normal' },
+  { id: 'lyrics', label: 'Lyrics only', chordMode: 'hidden' },
+  { id: 'roots', label: 'Root notes (bass)', chordMode: 'roots' },
+  { id: 'nashville', label: 'Numbers', chordMode: 'nashville' },
+];
+
+const JOIN_KEYS: (keyof Prefs)[] = ['theme', 'custom', 'fontFamily', 'lyricSize', 'chordSize', 'lineSpacing', 'chordsBold', 'chordMode', 'metronome', 'member'];
+
+/** Turn a live song into the Song shape the renderer expects. */
+function asSong(s: NonNullable<LiveState['song']>): Song {
+  return {
+    id: s.id, title: s.title, artist: s.artist, key: s.key, content: s.content, bpm: s.bpm, timeSignature: s.timeSignature,
+    playKey: null, capo: 0, language: null, tags: [], folderIds: [], ccli: null, referenceUrl: null, copyright: null,
+    notes: s.notes ?? null, padEnabled: false, sourceRef: null, importRaw: null, updatedAt: '', deletedAt: null, dirty: 0,
+  };
+}
+
+function StatusDot({ snap }: { snap: LiveSnapshot | null }) {
+  const st = snap?.status ?? 'connecting';
+  const label = st === 'live' ? 'Live' : st === 'reconnecting' ? 'Reconnecting…' : st === 'ended' ? 'Ended' : 'Connecting…';
+  return <span className={`live-status ${st}`}><span className="pulse" />{label}</span>;
+}
+
+function CueBanner({ state, serverNow }: { state: LiveState | null; serverNow: () => number }) {
+  const cue = state?.cue;
+  const [visible, setVisible] = useState<number | null>(null);
+  useEffect(() => {
+    if (!cue) return setVisible(null);
+    const age = serverNow() - cue.at;
+    if (age > 8000) return setVisible(null);
+    setVisible(cue.id);
+    const t = setTimeout(() => setVisible(null), Math.max(1500, 6000 - Math.max(0, age)));
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cue?.id]);
+  if (!cue || visible !== cue.id) return null;
+  return (
+    <div className={`cue-banner tone-${cue.tone}`} onClick={() => setVisible(null)}>
+      {cue.text}
+    </div>
+  );
+}
+
+function JoinForm({ onJoin, prefs }: { onJoin: () => void; prefs: Prefs }) {
+  const [name, setName] = useState(prefs.member.name);
+  const [instrument, setInstrument] = useState(prefs.member.instrument);
+  const [view, setView] = useState(VIEWS.find((v) => v.chordMode === prefs.chordMode)?.id ?? 'chords');
+  return (
+    <div className="page live-join">
+      <h1>Join Live</h1>
+      <p className="muted">The Music Director's screen will appear on this phone.</p>
+      <label>Your name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Mika" autoFocus /></label>
+      <label>Instrument<input value={instrument} onChange={(e) => setInstrument(e.target.value)} placeholder="e.g. Keys" /></label>
+      <label>Show
+        <select value={view} onChange={(e) => setView(e.target.value)}>
+          {VIEWS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+        </select>
+      </label>
+      <button
+        className="btn primary big"
+        disabled={!name.trim()}
+        onClick={async () => {
+          await setPrefs({ member: { name: name.trim(), instrument: instrument.trim() }, chordMode: VIEWS.find((v) => v.id === view)!.chordMode });
+          void startKeepAwake();
+          onJoin();
+        }}
+      >Join</button>
+    </div>
+  );
+}
+
+export function LiveFollowPage({ stage = false }: { stage?: boolean }) {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const prefs = usePrefs();
+  const session = (params.get('s') ?? '').toUpperCase();
+  const [ready, setReady] = useState(stage);
+
+  // Settings passed from the member's own app (Join Live): apply once, then tidy the URL.
+  useEffect(() => {
+    const p = params.get('p');
+    if (!p) return;
+    const decoded = decodeJoinPrefs<Partial<Prefs>>(p);
+    if (decoded) {
+      const patch: Partial<Prefs> = {};
+      for (const k of JOIN_KEYS) if (k in decoded) (patch as Record<string, unknown>)[k] = decoded[k];
+      void setPrefs(patch).then(() => {
+        if (decoded.member?.name) setReady(true);
+      });
+    }
+    navigate(`/${stage ? 'stage' : 'live'}?s=${session}`, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!session) {
+    return (
+      <div className="page live-join">
+        <h1>No live session</h1>
+        <p className="muted">Scan the QR code on the Music Director's Mac to join.</p>
+      </div>
+    );
+  }
+  if (!ready) return <JoinForm prefs={prefs} onJoin={() => setReady(true)} />;
+  return <LiveView session={session} prefs={prefs} stage={stage} />;
+}
+
+function LiveView({ session, prefs, stage }: { session: string; prefs: Prefs; stage: boolean }) {
+  const view = VIEWS.find((v) => v.chordMode === prefs.chordMode)?.id ?? 'chords';
+  const { conn, snap } = useLive({
+    role: stage ? 'stage' : 'follower',
+    session,
+    name: stage ? 'Stage display' : prefs.member.name || 'Guest',
+    instrument: stage ? '' : prefs.member.instrument,
+    view: stage ? 'stage' : view,
+  });
+  useKeepAwakeOnVisible(true);
+  const live = snap?.state ?? null;
+  const serverNow = () => conn?.serverNow() ?? Date.now();
+  const [following, setFollowing] = useState(true);
+  const [browse, setBrowse] = useState<LiveSetItem | null>(null);
+  const [showTools, setShowTools] = useState(false);
+  const [sound, setSound] = useState(false);
+
+  useEffect(() => {
+    conn?.setFollowing(following);
+    if (following) setBrowse(null);
+  }, [following, conn]);
+
+  if (stage) return <StageView snap={snap} serverNow={serverNow} prefs={prefs} />;
+
+  const shownSong = !following && browse?.song ? browse.song : live?.song ?? null;
+  const shownKey = !following && browse ? browse.key || browse.song?.key || null : live?.key ?? null;
+  const shownText = !following && browse && !browse.song ? browse.text ?? '' : !following && browse ? null : live?.text ?? null;
+  const capo = shownSong ? prefs.capoBySong[shownSong.id] ?? 0 : 0;
+  const next = live ? nextUp(live) : null;
+
+  const setCapo = (n: number) =>
+    shownSong && void setPrefs((p) => ({ capoBySong: { ...p.capoBySong, [shownSong.id]: Math.max(0, Math.min(11, n)) } }));
+  const cycleView = () => {
+    const i = VIEWS.findIndex((v) => v.chordMode === prefs.chordMode);
+    void setPrefs({ chordMode: VIEWS[(i + 1) % VIEWS.length].chordMode });
+  };
+
+  return (
+    <div className="live-page">
+      {live && <LiveBeat metro={live.metro} serverNow={serverNow} prefs={prefs} sound={sound} vibrate={prefs.metronome.vibrate} />}
+      <CueBanner state={live} serverNow={serverNow} />
+      <header className="live-head">
+        <div className="live-head-row">
+          <StatusDot snap={snap} />
+          <div className="live-title">
+            {shownSong ? (
+              <>
+                <strong>{shownSong.title}</strong>
+                {shownKey && <span className="pill">Key {shownKey}{capo ? ` · capo ${capo} (${transposeKey(shownKey, -capo)} shapes)` : ''}</span>}
+                {live?.metro && shownSong.bpm ? <span className="muted small"> {live.metro.bpm} bpm</span> : null}
+              </>
+            ) : <span className="muted">{live?.blank ? 'Blank screen' : shownText ? '' : 'Waiting for the Music Director…'}</span>}
+          </div>
+          <button className={`btn small ${following ? 'primary' : ''}`} onClick={() => setFollowing(!following)}>
+            {following ? 'Following' : 'Free'}
+          </button>
+          <button className="btn small ghost" onClick={() => setShowTools(!showTools)} aria-label="Display options">Aa</button>
+        </div>
+        {live?.setlist && (
+          <div className="now-next">
+            {live.setlist.items.map((it, i) => (
+              <button
+                key={i}
+                className={`nn-item ${i === live.index ? 'now' : ''} ${!following && browse === it ? 'browsing' : ''}`}
+                onClick={() => {
+                  setFollowing(false);
+                  setBrowse(it);
+                }}
+              >
+                {i === live.index ? '▶ ' : ''}{itemLabel(it)}
+              </button>
+            ))}
+          </div>
+        )}
+        {!live?.setlist && next && <div className="now-next"><span className="muted small">Next: {itemLabel(next)}</span></div>}
+        {showTools && (
+          <div className="live-tools">
+            <span>Capo</span>
+            <button className="btn small" onClick={() => setCapo(capo - 1)}>−</button>
+            <span className="mono">{capo}</span>
+            <button className="btn small" onClick={() => setCapo(capo + 1)}>+</button>
+            <span>Text</span>
+            <button className="btn small" onClick={() => setPrefs((p) => ({ lyricSize: Math.max(12, p.lyricSize - 2), chordSize: Math.max(11, p.chordSize - 2) }))}>A−</button>
+            <button className="btn small" onClick={() => setPrefs((p) => ({ lyricSize: Math.min(48, p.lyricSize + 2), chordSize: Math.min(44, p.chordSize + 2) }))}>A+</button>
+            <button className="btn small" onClick={cycleView}>{VIEWS.find((v) => v.id === view)?.label}</button>
+            <button className={`btn small ${sound ? 'primary' : ''}`} onClick={() => setSound(!sound)}>{sound ? '🔊 Click on' : '🔇 Click off'}</button>
+          </div>
+        )}
+      </header>
+
+      {snap?.status === 'ended' && <div className="live-banner bad">{snap.error}</div>}
+      {snap?.status === 'reconnecting' && <div className="live-banner warn">Connection lost. Showing the last song while reconnecting…</div>}
+
+      <main className="live-body">
+        {following && live?.blank ? (
+          <div className="live-blank" />
+        ) : shownSong ? (
+          <FollowSong song={shownSong} playKey={shownKey} capo={capo} prefs={prefs} active={following ? live?.section ?? null : null} />
+        ) : shownText ? (
+          <div className="live-text-item">{shownText}</div>
+        ) : (
+          <div className="live-empty muted">
+            <div className="big-icon">♪</div>
+            {snap?.status === 'live' ? 'Connected. The song will appear here when the Music Director deploys it.' : 'Connecting to the Host…'}
+          </div>
+        )}
+      </main>
+
+      {!following && (
+        <button className="back-to-live btn primary" onClick={() => setFollowing(true)}>⟲ Back to Live</button>
+      )}
+    </div>
+  );
+}
+
+function FollowSong({ song, playKey, capo, prefs, active }: { song: NonNullable<LiveState['song']>; playKey: string | null; capo: number; prefs: Prefs; active: number | null }) {
+  const s = useMemo(() => asSong(song), [song]);
+  // Live always follows the Host's arrangement, one block per entry, so section numbers match the Host.
+  const livePrefs = useMemo(() => ({ ...prefs, arrangementDisplay: 'follow' as const, expandRepeats: false }), [prefs]);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [song.id]);
+  useEffect(() => {
+    if (active == null) return;
+    const el = ref.current?.querySelector(`[data-block="${active}"]`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [active, song.id]);
+  return (
+    <div ref={ref}>
+      <SongRenderer song={s} playKey={playKey} capo={capo} sequence={song.sequence} prefs={livePrefs} activeBlock={active} />
+    </div>
+  );
+}
+
+// ---------- Stage confidence monitor ----------
+
+function StageView({ snap, serverNow, prefs }: { snap: LiveSnapshot | null; serverNow: () => number; prefs: Prefs }) {
+  const live = snap?.state ?? null;
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setClock(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const blocks = useMemo(() => {
+    if (!live?.song) return [];
+    const parsed = parseChordPro(live.song.content);
+    if (live.song.sequence?.length) return resolveArrangement(live.song.sequence, parsed.sections).map((r) => ({ section: r.section, repeat: r.repeat }));
+    return parsed.sections.map((section) => ({ section, repeat: 1 }));
+  }, [live?.song]);
+  const idx = live?.section ?? 0;
+  const cur = blocks[idx];
+  const nxt = blocks[idx + 1];
+  const lyrics = (b: (typeof blocks)[number] | undefined) =>
+    b ? b.section.lines.filter((l) => l.type === 'lyrics').map((l) => (l.type === 'lyrics' ? l.segments.map((s) => s.text).join('').trim() : '')).filter(Boolean) : [];
+  const n = live ? nextUp(live) : null;
+  return (
+    <div className="stage-page">
+      {live && <LiveBeat metro={live.metro} serverNow={serverNow} prefs={{ ...prefs, metronome: { ...prefs.metronome, flash: 'border' } }} sound={false} />}
+      <CueBanner state={live} serverNow={serverNow} />
+      <div className="stage-top">
+        <StatusDot snap={snap} />
+        <span className="stage-song">{live?.song ? `${live.song.title} · ${live.key}` : live?.text ?? ''}</span>
+        <span className="stage-clock">{clock.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+      </div>
+      {live?.blank ? null : cur ? (
+        <>
+          <div className="stage-label">{cur.section.label}{cur.repeat > 1 ? ` x${cur.repeat}` : ''}</div>
+          <div className="stage-lyrics">{lyrics(cur).map((l, i) => <div key={i}>{l}</div>)}</div>
+          {nxt && <div className="stage-next">Next: {nxt.section.label} · {lyrics(nxt)[0] ?? ''}</div>}
+        </>
+      ) : (
+        <div className="stage-lyrics muted">{live?.text ?? 'Waiting…'}</div>
+      )}
+      <div className="stage-foot">{n ? `Next song: ${itemLabel(n)}` : ''}{live?.metro.running ? ` · ${live.metro.bpm} bpm` : ''}</div>
+    </div>
+  );
+}
