@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import SparkMD5 from 'spark-md5';
 import {
-  transposeChord, transposeKey, keyInterval, parseChord, nashville, sbpKeyToPc, keyName, chordIntervals,
+  setSectionNote, transposeChord, transposeKey, keyInterval, parseChord, nashville, sbpKeyToPc, keyName, chordIntervals,
   parseChordPro, collapseRepeatedSections, parseShorthand, resolveArrangement, arrangementToShorthand,
   smartPaste, isChordOnlyLine, stripHeaderBlock, parseSbpBackup, parseSbpDataFile, viewKeys, transformSection,
   guitarShapes, sbpLocalDate,
@@ -238,5 +238,22 @@ describe('SongbookPro import', () => {
   });
   it('keeps local dates without timezone shifts', () => {
     expect(sbpLocalDate('2026-04-11T23:59:00.000')).toBe('2026-04-11');
+  });
+});
+
+describe('section notes', () => {
+  const song = '{title: X}\n{c: Verse 1}\n[G]Line one\n{c: Chorus}\n[C]Sing\n{c: Chorus}\n[C]Sing again\n';
+  it('adds, replaces and removes a note under the right section', () => {
+    const a = setSectionNote(song, 'Chorus#2', 'Guitar only');
+    expect(parseChordPro(a).sections.find((s) => s.id === 'Chorus#2')?.notes).toEqual(['Guitar only']);
+    expect(parseChordPro(a).sections.find((s) => s.id === 'Chorus')?.notes).toBeUndefined();
+    const b = setSectionNote(a, 'Chorus#2', 'Build {softly}');
+    expect(parseChordPro(b).sections.find((s) => s.id === 'Chorus#2')?.notes).toEqual(['Build softly']);
+    const c = setSectionNote(b, 'Chorus#2', '');
+    expect(c).toBe(song);
+  });
+  it('works with [Verse] style headers too', () => {
+    const a = setSectionNote('[Verse 1]\nHello\n', 'Verse 1', 'Soft');
+    expect(a).toBe('[Verse 1]\n{note: Soft}\nHello\n');
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { arrangementToShorthand, transposeKey, viewKeys, type ArrangementItem, type SetlistItem, type Song } from '@azworship/core';
+import { arrangementToShorthand, setSectionNote, transposeKey, viewKeys, type ArrangementItem, type Section, type SetlistItem, type Song } from '@azworship/core';
 import { db } from '../db';
 import { setPrefs, usePrefs } from '../prefs';
 import { saveSong } from '../repo';
@@ -100,6 +100,8 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
   const [metro, setMetro] = useState(false);
   const [scrolling, setScrolling] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [noteMode, setNoteMode] = useState(false);
+  const [noteFor, setNoteFor] = useState<Section | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   // Auto-scroll
@@ -240,6 +242,7 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
             <div className="tool">
               <button className="btn" onClick={() => setMetro((m) => !m)}>Metronome</button>
               <button className="btn" onClick={fullscreen}>Full screen</button>
+              <button className={`btn ${noteMode ? 'primary' : ''}`} onClick={() => setNoteMode((m) => !m)}>📝 {noteMode ? 'Done with notes' : 'Notes'}</button>
               {canEdit && <Link className="btn" to={`/song/${song.id}/edit`}>Edit</Link>}
             </div>
           </div>
@@ -259,6 +262,8 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
           sequence={sequence}
           prefs={prefs}
           onChordTap={prefs.showDiagrams ? setDiagram : undefined}
+          privateNotes={prefs.notesBySong[song.id]}
+          onEditNote={noteMode ? setNoteFor : undefined}
         />
         {setCtx && nextSong && (
           <button className="next-up" onClick={setCtx.next}>Next: {nextSong.title} ›</button>
@@ -270,7 +275,48 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
         <button className={`fab ${scrolling ? 'on' : ''}`} onClick={() => setScrolling((s) => !s)} aria-label="Auto-scroll">{scrolling ? '❚❚' : '▼'}</button>
       </div>
       {metro && <MetronomePanel initialBpm={song.bpm} initialTimeSig={song.timeSignature} prefs={prefs} onClose={() => setMetro(false)} />}
+      {noteFor && <NoteEditor song={song} section={noteFor} canShare={canEdit} initialMine={prefs.notesBySong[song.id]?.[noteFor.id] ?? ''} onClose={() => setNoteFor(null)} />}
       {diagram && <ChordDiagram chord={diagram} instrument={prefs.diagramInstrument} onClose={() => setDiagram(null)} />}
+    </div>
+  );
+}
+
+/** Add or change a note pinned to one section: private (this device) or for the whole team. */
+function NoteEditor({ song, section, canShare, initialMine, onClose }: { song: Song; section: Section; canShare: boolean; initialMine: string; onClose: () => void }) {
+  // Start from the parent's already-loaded settings (a fresh usePrefs() is empty on its first render).
+  const [mine, setMine] = useState(initialMine);
+  const [team, setTeam] = useState((section.notes ?? []).join(' / '));
+  const save = async () => {
+    await setPrefs((p) => {
+      const forSong = { ...(p.notesBySong[song.id] ?? {}) };
+      if (mine.trim()) forSong[section.id] = mine.trim();
+      else delete forSong[section.id];
+      return { notesBySong: { ...p.notesBySong, [song.id]: forSong } };
+    });
+    if (canShare && team.trim() !== (section.notes ?? []).join(' / ')) {
+      await saveSong({ ...song, content: setSectionNote(song.content, section.id, team) });
+    }
+    onClose();
+  };
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal note-modal" onClick={(e) => e.stopPropagation()}>
+        <h3>Notes for {section.label}</h3>
+        <label>🔒 Only me (this device)
+          <textarea value={mine} onChange={(e) => setMine(e.target.value)} placeholder="e.g. Capo 2, start soft" autoFocus />
+        </label>
+        {canShare ? (
+          <label>📌 Whole team (everyone sees it, also in Live)
+            <textarea value={team} onChange={(e) => setTeam(e.target.value)} placeholder="e.g. Guitar only on this verse" />
+          </label>
+        ) : (
+          (section.notes ?? []).length > 0 && <p className="muted small">Team note: {section.notes!.join(' / ')}</p>
+        )}
+        <div className="row">
+          <button className="btn primary" onClick={() => void save()}>Save</button>
+          <button className="btn" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
     </div>
   );
 }

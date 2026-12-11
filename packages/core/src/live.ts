@@ -18,6 +18,8 @@ export interface LiveSong {
   sequence: ArrangementItem[] | null;
   arrangementName?: string | null;
   notes?: string;
+  ccli?: string | null;
+  copyright?: string | null;
 }
 
 export interface LiveSetItem {
@@ -65,8 +67,14 @@ export interface LiveState {
   metro: LiveMetro;
   /** Followers show a blank screen (e.g. during prayer). */
   blank: boolean;
+  /** Projector screen: lyrics, black, or the logo / welcome text. Missing on older saved state = lyrics. */
+  projector?: ProjectorMode;
+  /** Text on the projector's logo screen, e.g. the church name. */
+  logoText?: string;
   updatedAt: number;
 }
+
+export type ProjectorMode = 'lyrics' | 'black' | 'logo';
 
 export type HostCommand =
   | { type: 'deploy'; song: LiveSong; key?: string | null; section?: number | null }
@@ -77,6 +85,7 @@ export type HostCommand =
   | { type: 'cue'; text: string | null; tone?: CueTone }
   | { type: 'metro'; running: boolean; bpm?: number; timeSignature?: string }
   | { type: 'blank'; blank: boolean }
+  | { type: 'projector'; mode: ProjectorMode; logoText?: string }
   | { type: 'clear' };
 
 export type ClientRole = 'host' | 'follower' | 'stage';
@@ -232,8 +241,11 @@ export function applyCommand(s: LiveState, cmd: HostCommand, now: number): LiveS
       if (s.blank === cmd.blank) return s;
       next = { ...s, blank: cmd.blank };
       break;
+    case 'projector':
+      next = { ...s, projector: cmd.mode, logoText: cmd.logoText ?? s.logoText };
+      break;
     case 'clear':
-      next = { ...initialLiveState(s.session, now), seq: s.seq, setlist: s.setlist, metro: { ...s.metro, running: false } };
+      next = { ...initialLiveState(s.session, now), seq: s.seq, setlist: s.setlist, metro: { ...s.metro, running: false }, projector: s.projector, logoText: s.logoText };
       break;
     default:
       return s;

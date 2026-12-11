@@ -81,7 +81,7 @@ function HostConsole({ info }: { info: HostInfo }) {
   const [addrIdx, setAddrIdx] = useState(0);
   const addr = info.addresses[addrIdx] ?? null;
   const joinUrl = addr ? `${addr.url}/live?s=${session}` : '';
-  const [modal, setModal] = useState<'qr' | 'net' | 'stage' | null>(null);
+  const [modal, setModal] = useState<'qr' | 'net' | 'stage' | 'projector' | null>(null);
   const [tab, setTab] = useState<'songs' | 'sets'>('songs');
   const [q, setQ] = useState('');
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -91,6 +91,7 @@ function HostConsole({ info }: { info: HostInfo }) {
   const [beat, setBeat] = useState<number | null>(null);
   const [clickSound, setClickSound] = useState(false);
   const [customCue, setCustomCue] = useState('');
+  const logoText = useLocal<string>('hostLogoText', 'Welcome');
   /** Middle column: the live chart (follows the sections you press) or the song you are preparing. */
   const [chart, setChart] = useState<'live' | 'preview'>('live');
   const customCues = useLocal<string[]>('hostCustomCues', []);
@@ -206,6 +207,7 @@ function HostConsole({ info }: { info: HostInfo }) {
           📱 {clients.length} connected{clients.length ? ` · ${synced} up to date` : ''}
         </span>
         <span className="spacer" />
+        <button className="btn small" onClick={() => setModal('projector')} title="Lyrics for the congregation on a projector or TV">📽 Projector</button>
         <button className="btn small" onClick={() => setModal('stage')}>Stage display</button>
         <button className="btn small" onClick={() => setModal('net')}>Network test</button>
         <Link className="btn small ghost" to="/">Edit library</Link>
@@ -393,6 +395,20 @@ function HostConsole({ info }: { info: HostInfo }) {
             </div>
           )}
 
+          <h4>Projector</h4>
+          <div className="host-row-ctl">
+            <span className="chart-toggle">
+              {(['lyrics', 'black', 'logo'] as const).map((m) => (
+                <button key={m} className={(live?.projector ?? 'lyrics') === m ? 'on' : ''} onClick={() => cmd({ type: 'projector', mode: m, logoText })}>
+                  {m === 'lyrics' ? 'Lyrics' : m === 'black' ? 'Black' : 'Logo'}
+                </button>
+              ))}
+            </span>
+            <input placeholder="Logo screen text, e.g. Welcome to Lakeview" value={logoText}
+              onChange={(e) => void setLocal('hostLogoText', e.target.value)}
+              onBlur={() => live?.projector === 'logo' && cmd({ type: 'projector', mode: 'logo', logoText })} />
+          </div>
+
           <div className="host-row-ctl">
             <button className={`btn small ${live?.blank ? 'primary' : ''}`} onClick={() => cmd({ type: 'blank', blank: !live?.blank })} title="B">{live?.blank ? 'Unblank' : 'Blank screens'}</button>
             <button className="btn small ghost" onClick={() => confirm('Clear the live screen on all phones?') && cmd({ type: 'clear' })}>Clear live</button>
@@ -439,6 +455,22 @@ function HostConsole({ info }: { info: HostInfo }) {
                   <button className="btn ghost small" onClick={() => confirm('Start a new session? Everyone connected will need to scan the new code.') && conn?.newSession()}>New session code</button>
                   <button className="btn" onClick={() => setModal(null)}>Done</button>
                 </div>
+              </>
+            )}
+            {modal === 'projector' && (
+              <>
+                <h2>Projector screen</h2>
+                <p className="muted">Big lyrics for the congregation, no chords. It follows the section you press, and shows the song title and CCLI number at the bottom.</p>
+                <button className="btn primary big" onClick={() => { window.open('/#/display', '_blank'); setModal(null); }}>Open on this Mac</button>
+                <p className="muted small">With a projector or TV plugged into this Mac, it opens full screen there. Otherwise drag the window to the projector and double-click it for full screen.</p>
+                {addr && (
+                  <>
+                    <h4>Or on another computer</h4>
+                    <p className="muted small">On the projection laptop (same Wi-Fi), open this in any browser:</p>
+                    <p className="mono">{addr.url}/display</p>
+                  </>
+                )}
+                <button className="btn" onClick={() => setModal(null)}>Done</button>
               </>
             )}
             {modal === 'stage' && addr && (

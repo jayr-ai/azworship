@@ -41,7 +41,9 @@ async function go(target: string) {
   const p = await getPrefs();
   const payload = encodeJoinPrefs({
     member: p.member, theme: p.theme, custom: p.custom, fontFamily: p.fontFamily, lyricSize: p.lyricSize, chordSize: p.chordSize,
-    lineSpacing: p.lineSpacing, chordsBold: p.chordsBold, chordMode: p.chordMode, metronome: p.metronome,
+    lineSpacing: p.lineSpacing, chordsBold: p.chordsBold, chordMode: p.chordMode, liveView: p.liveView, metronome: p.metronome,
+    // Personal capo and private notes come along, so they show in Live too.
+    capoBySong: p.capoBySong, notesBySong: p.notesBySong,
   });
   const host = target.split('/#')[0];
   const code = new URLSearchParams(target.split('?')[1] ?? '').get('s') ?? '';

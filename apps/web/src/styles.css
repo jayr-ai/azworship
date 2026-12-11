@@ -313,3 +313,31 @@ label.check.big { font-weight: 600; }
 .row-meta { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex-shrink: 0; }
 .bpm-tag { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .click-toggle { white-space: nowrap; }
+
+/* ---------- Projector (/display) ---------- */
+.display-page { position: fixed; inset: 0; background: #000; color: #fff; display: flex; align-items: center; justify-content: center; cursor: none; user-select: none; }
+.display-text { box-sizing: border-box; width: 100vw; height: 88vh; padding: 4vh 6vw; display: flex; flex-direction: column; justify-content: center; text-align: center; line-height: 1.25; font-weight: 700; text-shadow: 0 2px 8px rgba(0,0,0,.6); overflow: hidden; }
+.display-text.is-title { font-weight: 800; }
+.display-text.is-title div + div { font-size: .5em; font-weight: 500; opacity: .75; margin-top: .3em; }
+.display-foot { position: fixed; left: 0; right: 0; bottom: 2vh; text-align: center; font-size: 1.6vh; opacity: .55; }
+.display-status { position: fixed; top: 2vh; right: 2vw; font-size: 1.6vh; opacity: .6; }
+.display-hint { position: fixed; top: 2vh; left: 2vw; font-size: 1.6vh; opacity: .5; }
+
+/* ---------- Drums song map ---------- */
+.song-map { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.map-tempo { font-size: 20px; padding: 4px 2px 8px; }
+.map-block { border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; background: var(--surface); transition: transform .15s; }
+.map-block.active { background: var(--highlight); border-color: #22c55e; transform: scale(1.02); }
+.map-block.active .map-label { font-size: 30px; }
+.map-block.next { border-color: #facc15; }
+.map-label { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 10px; }
+.map-next { font-size: 12px; font-weight: 800; color: #facc15; letter-spacing: .1em; }
+.map-first { color: var(--muted); font-size: 14px; margin-top: 2px; }
+
+/* ---------- Section notes ---------- */
+.note-shared, .note-private { font-size: 0.78em; font-weight: 600; border-radius: 6px; padding: 2px 8px; margin: 2px 0 4px; display: inline-block; max-width: 100%; }
+.note-shared { background: rgba(250, 204, 21, .16); color: #facc15; }
+.note-private { background: rgba(56, 189, 248, .14); color: #7dd3fc; display: block; width: fit-content; }
+.note-add { margin-left: auto; font-size: 11px; text-transform: none; letter-spacing: 0; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+.note-modal textarea { width: 100%; min-height: 70px; font-size: 16px; }
+.note-modal .note-who { display: flex; gap: 6px; margin: 8px 0; }

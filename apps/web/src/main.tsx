@@ -7,7 +7,7 @@ import './styles.css';
 // Short join links (http://<mac>:7777/live?s=CODE) normally redirect on the Host; if a cached
 // page served them directly, move the path into the app's hash route.
 {
-  const m = /\/(live|stage)\/?$/.exec(location.pathname);
+  const m = /\/(live|stage|display)\/?$/.exec(location.pathname);
   if (m && !location.hash) location.replace(`${location.pathname.slice(0, m.index + 1)}#/${m[1]}${location.search}`);
 }
 

@@ -16,6 +16,10 @@ interface Props {
   /** Live Mode: highlight by block position (repeats of the same section are separate blocks). */
   activeBlock?: number | null;
   onBlockTap?: (index: number) => void;
+  /** This device's private notes for this song, by section id. */
+  privateNotes?: Record<string, string>;
+  /** When set, each section shows a "Note" button (note editing mode). */
+  onEditNote?: (section: Section) => void;
 }
 
 export function useRenderedSections(song: Song, playKey: string | null, capo: number, sequence: ArrangementItem[] | null, prefs: Prefs) {
@@ -58,7 +62,7 @@ function LineView({ line, onChordTap }: { line: Line; onChordTap?: (c: string) =
   );
 }
 
-export function SongRenderer({ song, playKey, capo, sequence, prefs, onChordTap, activeSection, onSectionTap, activeBlock, onBlockTap }: Props) {
+export function SongRenderer({ song, playKey, capo, sequence, prefs, onChordTap, activeSection, onSectionTap, activeBlock, onBlockTap, privateNotes, onEditNote }: Props) {
   const { blocks } = useRenderedSections(song, playKey, capo, sequence, prefs);
   const hasChords = prefs.chordMode !== 'hidden';
   return (
@@ -75,8 +79,15 @@ export function SongRenderer({ song, playKey, capo, sequence, prefs, onChordTap,
             <div className="sec-label">
               {section.label}
               {repeat > 1 && <span className="repeat-badge">x{repeat}</span>}
+              {onEditNote && (
+                <button className="note-add" onClick={(e) => { e.stopPropagation(); onEditNote(section); }}>
+                  {section.notes?.length || privateNotes?.[section.id] ? '✎ Edit note' : '+ Note'}
+                </button>
+              )}
             </div>
           )}
+          {section.notes?.map((n, j) => <div key={`s${j}`} className="note-shared">📌 {n}</div>)}
+          {privateNotes?.[section.id] && <div className="note-private">🔒 {privateNotes[section.id]}</div>}
           {section.lines.map((l, i) => (
             <LineView key={i} line={l} onChordTap={onChordTap} />
           ))}

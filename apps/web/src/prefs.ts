@@ -24,6 +24,8 @@ export interface Prefs {
   lineSpacing: number;
   chordsBold: boolean;
   chordMode: 'normal' | 'nashville' | 'roots' | 'hidden';
+  /** Live Mode view by instrument (see VIEWS in LiveFollow); unset = from chordMode. */
+  liveView?: string;
   arrangementDisplay: 'follow' | 'full';
   expandRepeats: boolean;
   showDiagrams: boolean;
@@ -31,6 +33,8 @@ export interface Prefs {
   twoColumns: boolean;
   /** Per-song personal capo, keyed by song id. */
   capoBySong: Record<string, number>;
+  /** Private section notes on this device: songId -> sectionId -> text. */
+  notesBySong: Record<string, Record<string, string>>;
   metronome: {
     flash: 'full' | 'border' | 'off';
     accentColor: string;
@@ -71,6 +75,7 @@ export const DEFAULT_PREFS: Prefs = {
   diagramInstrument: 'guitar',
   twoColumns: false,
   capoBySong: {},
+  notesBySong: {},
   metronome: { flash: 'full', accentColor: '#ffffff', beatColor: '#22c55e', flashMs: 110, sound: true, vibrate: false, torch: false, volume: 0.7 },
   pedals: { next: ['ArrowDown', 'PageDown', ' '], prev: ['ArrowUp', 'PageUp'], nextSong: ['ArrowRight'], prevSong: ['ArrowLeft'] },
   autoScrollSpeed: 30,

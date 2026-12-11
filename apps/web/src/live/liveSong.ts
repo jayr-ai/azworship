@@ -33,6 +33,8 @@ export async function toLiveSong(song: Song, arrangementId?: string | null, inli
     sequence,
     arrangementName,
     notes: song.notes ?? undefined,
+    ccli: song.ccli,
+    copyright: song.copyright,
   };
 }
 

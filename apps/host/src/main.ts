@@ -1,6 +1,6 @@
 // AZWorship Host: Electron shell for the Music Director's Mac.
 // Starts the Live server (port 7777) and opens the Host console from it.
-import { app, BrowserWindow, dialog, powerSaveBlocker, shell } from 'electron';
+import { app, BrowserWindow, dialog, powerSaveBlocker, screen, shell } from 'electron';
 import path from 'node:path';
 import { createLiveServer } from './server';
 
@@ -17,6 +17,32 @@ app.on('second-instance', () => {
   }
 });
 
+let projector: BrowserWindow | null = null;
+
+function openProjector() {
+  if (projector) {
+    projector.show();
+    projector.focus();
+    return;
+  }
+  const primary = screen.getPrimaryDisplay();
+  const other = screen.getAllDisplays().find((d) => d.id !== primary.id);
+  const area = (other ?? primary).bounds;
+  projector = new BrowserWindow({
+    x: area.x + 40,
+    y: area.y + 40,
+    width: Math.min(1280, area.width - 80),
+    height: Math.min(720, area.height - 80),
+    title: 'AZWorship Projector',
+    backgroundColor: '#000000',
+    autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, sandbox: true },
+  });
+  void projector.loadURL(`http://localhost:${PORT}/#/display`);
+  if (other) projector.once('ready-to-show', () => projector?.setFullScreen(true));
+  projector.on('closed', () => (projector = null));
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440,
@@ -28,9 +54,11 @@ function createWindow() {
     webPreferences: { contextIsolation: true, sandbox: true },
   });
   void win.loadURL(`http://localhost:${PORT}/#/host`);
-  // Links (e.g. YouTube references) open in the real browser.
+  // The projector screen opens in its own window (full screen on a second display if there is one).
+  // Other links (e.g. YouTube references) open in the real browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    if (url.startsWith(`http://localhost:${PORT}/#/display`)) openProjector();
+    else void shell.openExternal(url);
     return { action: 'deny' };
   });
   win.on('closed', () => (win = null));

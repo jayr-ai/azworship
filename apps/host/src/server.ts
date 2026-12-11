@@ -143,7 +143,7 @@ export function createLiveServer(opts: LiveServerOptions) {
     const url = new URL(req.url ?? '/', 'http://local');
     const p = decodeURIComponent(url.pathname);
 
-    if (p === '/live' || p === '/stage') {
+    if (p === '/live' || p === '/stage' || p === '/display') {
       // Short QR URL -> app route.
       const q = url.searchParams.toString();
       res.writeHead(302, { Location: `/#${p}${q ? '?' + q : ''}` });

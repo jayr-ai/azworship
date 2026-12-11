@@ -25,10 +25,11 @@ export async function getSession(): Promise<TeamSession | null> {
 export async function saveSong(song: Song, opts: { version?: boolean } = {}): Promise<Song> {
   const prev = await db.songs.get(song.id);
   const next: Song = { ...song, updatedAt: nowIso(), dirty: 1 };
+  // Read the session first: inside the transaction only songs and songVersions are open.
+  const s = await getSession();
   await db.transaction('rw', db.songs, db.songVersions, async () => {
     await db.songs.put(next);
     if (opts.version !== false && (!prev || prev.content !== song.content || prev.title !== song.title || prev.key !== song.key)) {
-      const s = await getSession();
       await db.songVersions.put({
         id: newId(),
         songId: song.id,

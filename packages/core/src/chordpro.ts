@@ -68,6 +68,8 @@ export interface Section {
   short: string;
   kind: SectionKind;
   lines: Line[];
+  /** Team notes pinned to this section ({note: ...} lines). */
+  notes?: string[];
 }
 
 export interface ParsedSong {
@@ -169,6 +171,11 @@ export function parseChordPro(content: string): ParsedSong {
         continue;
       }
       if (END_ENV.has(name)) continue;
+      if (name === 'note' && value) {
+        const cur = current as Section | null; // set inside startSection()
+        if (cur) (cur.notes ??= []).push(value);
+        continue;
+      }
       continue; // unknown directive: ignore
     }
     const header = plainSectionHeader(line);
@@ -184,6 +191,45 @@ export function parseChordPro(content: string): ParsedSong {
     while (s.lines.length && s.lines[0].type === 'empty') s.lines.shift();
   }
   return { meta, sections: sections.filter((s) => s.lines.length || s.label) };
+}
+
+/**
+ * Set (or with empty text, remove) the team note pinned to a section, stored as a
+ * "{note: ...}" line right under the section's header so it syncs with the song.
+ */
+export function setSectionNote(content: string, sectionId: string, text: string): string {
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const seen = new Map<string, number>();
+  const out: string[] = [];
+  let inTarget = false;
+  let done = false;
+  const note = text.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+  for (const line of lines) {
+    const t = line.trim();
+    const d = DIRECTIVE_RE.exec(t);
+    let header: string | null = null;
+    if (d) {
+      const name = d[1].toLowerCase();
+      const value = (d[2] ?? '').trim();
+      if (['c', 'comment', 'ci', 'comment_italic', 'cb', 'comment_box'].includes(name) && isSectionName(value)) header = value;
+      else if (START_ENV[name]) header = value || START_ENV[name];
+    } else header = plainSectionHeader(line);
+    if (header !== null) {
+      const norm = normalizeSectionLabel(header);
+      const count = (seen.get(norm) ?? 0) + 1;
+      seen.set(norm, count);
+      inTarget = (count === 1 ? norm : `${norm}#${count}`) === sectionId;
+      out.push(line);
+      if (inTarget && note && !done) {
+        out.push(`{note: ${note}}`);
+        done = true;
+      }
+      continue;
+    }
+    if (inTarget && d && d[1].toLowerCase() === 'note') continue; // replaced above
+    out.push(line);
+  }
+  return out.join('\n');
 }
 
 /** Plain lyrics of a section (no chords), used for search and lyric-only views. */

@@ -14,14 +14,20 @@ import { itemLabel } from '../live/liveSong';
 import { startKeepAwake, useKeepAwakeOnVisible } from '../live/keepAwake';
 import { LAST_SESSION_KEY, type LiveSnapshot } from '../live/connection';
 
-const VIEWS: { id: string; label: string; chordMode: Prefs['chordMode'] }[] = [
-  { id: 'chords', label: 'Chords', chordMode: 'normal' },
-  { id: 'lyrics', label: 'Lyrics only', chordMode: 'hidden' },
-  { id: 'roots', label: 'Root notes (bass)', chordMode: 'roots' },
-  { id: 'nashville', label: 'Numbers', chordMode: 'nashville' },
+/** What each musician sees, by role. Drums get a song map instead of the chart. */
+const VIEWS: { id: string; label: string; chordMode: Prefs['chordMode']; map?: boolean }[] = [
+  { id: 'chords', label: 'Guitar / Keys: chords', chordMode: 'normal' },
+  { id: 'lyrics', label: 'Vocals: lyrics only', chordMode: 'hidden' },
+  { id: 'roots', label: 'Bass: root notes', chordMode: 'roots' },
+  { id: 'drums', label: 'Drums: song map', chordMode: 'hidden', map: true },
+  { id: 'nashville', label: 'Numbers (Nashville)', chordMode: 'nashville' },
 ];
 
-const JOIN_KEYS: (keyof Prefs)[] = ['theme', 'custom', 'fontFamily', 'lyricSize', 'chordSize', 'lineSpacing', 'chordsBold', 'chordMode', 'metronome', 'member'];
+function viewOf(prefs: Prefs) {
+  return VIEWS.find((v) => v.id === prefs.liveView) ?? VIEWS.find((v) => v.chordMode === prefs.chordMode) ?? VIEWS[0];
+}
+
+const JOIN_KEYS: (keyof Prefs)[] = ['theme', 'custom', 'fontFamily', 'lyricSize', 'chordSize', 'lineSpacing', 'chordsBold', 'chordMode', 'liveView', 'metronome', 'member', 'capoBySong', 'notesBySong'];
 
 /** Turn a live song into the Song shape the renderer expects. */
 function asSong(s: NonNullable<LiveState['song']>): Song {
@@ -67,7 +73,7 @@ function CueBanner({ state, serverNow }: { state: LiveState | null; serverNow: (
 function JoinForm({ onJoin, prefs }: { onJoin: () => void; prefs: Prefs }) {
   const [name, setName] = useState(prefs.member.name);
   const [instrument, setInstrument] = useState(prefs.member.instrument);
-  const [view, setView] = useState(VIEWS.find((v) => v.chordMode === prefs.chordMode)?.id ?? 'chords');
+  const [view, setView] = useState(viewOf(prefs).id);
   return (
     <div className="page live-join">
       <h1>Join Live</h1>
@@ -83,7 +89,7 @@ function JoinForm({ onJoin, prefs }: { onJoin: () => void; prefs: Prefs }) {
         className="btn primary big"
         disabled={!name.trim()}
         onClick={async () => {
-          await setPrefs({ member: { name: name.trim(), instrument: instrument.trim() }, chordMode: VIEWS.find((v) => v.id === view)!.chordMode });
+          await setPrefs({ member: { name: name.trim(), instrument: instrument.trim() }, chordMode: VIEWS.find((v) => v.id === view)!.chordMode, liveView: view });
           void startKeepAwake();
           onJoin();
         }}
@@ -137,7 +143,8 @@ export function LiveFollowPage({ stage = false }: { stage?: boolean }) {
 }
 
 function LiveView({ session, prefs, stage }: { session: string; prefs: Prefs; stage: boolean }) {
-  const view = VIEWS.find((v) => v.chordMode === prefs.chordMode)?.id ?? 'chords';
+  const viewDef = viewOf(prefs);
+  const view = viewDef.id;
   const { conn, snap } = useLive({
     role: stage ? 'stage' : 'follower',
     session,
@@ -168,9 +175,9 @@ function LiveView({ session, prefs, stage }: { session: string; prefs: Prefs; st
 
   const setCapo = (n: number) =>
     shownSong && void setPrefs((p) => ({ capoBySong: { ...p.capoBySong, [shownSong.id]: Math.max(0, Math.min(11, n)) } }));
-  const cycleView = () => {
-    const i = VIEWS.findIndex((v) => v.chordMode === prefs.chordMode);
-    void setPrefs({ chordMode: VIEWS[(i + 1) % VIEWS.length].chordMode });
+  const setView = (id: string) => {
+    const v = VIEWS.find((x) => x.id === id) ?? VIEWS[0];
+    void setPrefs({ chordMode: v.chordMode, liveView: v.id });
   };
 
   return (
@@ -220,7 +227,9 @@ function LiveView({ session, prefs, stage }: { session: string; prefs: Prefs; st
             <span>Text</span>
             <button className="btn small" onClick={() => setPrefs((p) => ({ lyricSize: Math.max(12, p.lyricSize - 2), chordSize: Math.max(11, p.chordSize - 2) }))}>A−</button>
             <button className="btn small" onClick={() => setPrefs((p) => ({ lyricSize: Math.min(48, p.lyricSize + 2), chordSize: Math.min(44, p.chordSize + 2) }))}>A+</button>
-            <button className="btn small" onClick={cycleView}>{VIEWS.find((v) => v.id === view)?.label}</button>
+            <select value={view} onChange={(e) => setView(e.target.value)} aria-label="View">
+              {VIEWS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+            </select>
             <button className={`btn small ${sound ? 'primary' : ''}`} onClick={() => setSound(!sound)}>{sound ? '🔊 Click on' : '🔇 Click off'}</button>
             {sound && (
               <>
@@ -244,6 +253,8 @@ function LiveView({ session, prefs, stage }: { session: string; prefs: Prefs; st
       <main className="live-body">
         {following && live?.blank ? (
           <div className="live-blank" />
+        ) : shownSong && viewDef.map ? (
+          <SongMap song={shownSong} active={following ? live?.section ?? null : null} bpm={live?.metro.bpm ?? shownSong.bpm} sig={live?.metro.timeSignature ?? shownSong.timeSignature} mine={prefs.notesBySong[shownSong.id]} />
         ) : shownSong ? (
           <FollowSong song={shownSong} playKey={shownKey} capo={capo} prefs={prefs} active={following ? live?.section ?? null : null} />
         ) : shownText ? (
@@ -295,6 +306,44 @@ function EndedBanner({ message, retry }: { message: string | null; retry: () => 
   );
 }
 
+/** Drums view: the song's road map (sections in order, repeats, notes), the live one big. */
+function SongMap({ song, active, bpm, sig, mine }: { song: NonNullable<LiveState['song']>; active: number | null; bpm: number | null; sig: string | null; mine?: Record<string, string> }) {
+  const blocks = useMemo(() => {
+    const parsed = parseChordPro(song.content);
+    const list = song.sequence?.length
+      ? resolveArrangement(song.sequence, parsed.sections).map((r) => ({ section: r.section, repeat: r.repeat }))
+      : parsed.sections.map((section) => ({ section, repeat: 1 }));
+    return list.map(({ section, repeat }) => {
+      const first = section.lines.find((l) => l.type === 'lyrics');
+      return {
+        label: section.label || 'Song',
+        repeat,
+        first: first && first.type === 'lyrics' ? first.segments.map((s) => s.text).join('').replace(/\s+/g, ' ').trim() : '',
+        notes: section.notes ?? [],
+        id: section.id,
+      };
+    });
+  }, [song]);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (active == null) return;
+    ref.current?.querySelector(`[data-block="${active}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [active, song.id]);
+  return (
+    <div className="song-map" ref={ref}>
+      <div className="map-tempo">{bpm ? <strong>{bpm} BPM</strong> : <span className="muted">No BPM set</span>}{sig ? <span> · {sig}</span> : null}</div>
+      {blocks.map((b, i) => (
+        <div key={i} data-block={i} className={`map-block ${active === i ? 'active' : ''} ${active != null && i === active + 1 ? 'next' : ''}`}>
+          <div className="map-label">{b.label}{b.repeat > 1 && <span className="repeat-badge">x{b.repeat}</span>}{active != null && i === active + 1 && <span className="map-next">NEXT</span>}</div>
+          {b.first && <div className="map-first">{b.first}</div>}
+          {b.notes.map((n, j) => <div key={j} className="note-shared">📌 {n}</div>)}
+          {mine?.[b.id] && <div className="note-private">🔒 {mine[b.id]}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function FollowSong({ song, playKey, capo, prefs, active }: { song: NonNullable<LiveState['song']>; playKey: string | null; capo: number; prefs: Prefs; active: number | null }) {
   const s = useMemo(() => asSong(song), [song]);
   // Live always follows the Host's arrangement, one block per entry, so section numbers match the Host.
@@ -311,7 +360,7 @@ export function FollowSong({ song, playKey, capo, prefs, active }: { song: NonNu
   }, [active, song.id]);
   return (
     <div ref={ref}>
-      <SongRenderer song={s} playKey={playKey} capo={capo} sequence={song.sequence} prefs={livePrefs} activeBlock={active} />
+      <SongRenderer song={s} playKey={playKey} capo={capo} sequence={song.sequence} prefs={livePrefs} activeBlock={active} privateNotes={prefs.notesBySong[song.id]} />
     </div>
   );
 }

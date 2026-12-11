@@ -9,6 +9,7 @@ import { SetlistEditPage, SetlistsPage } from './pages/Setlists';
 import { ImportPage } from './pages/Import';
 import { SettingsPage } from './pages/Settings';
 import { LiveFollowPage } from './pages/LiveFollow';
+import { DisplayPage } from './pages/Display';
 import { HostConsolePage } from './pages/HostConsole';
 import { JoinLivePage } from './pages/JoinLive';
 
@@ -18,7 +19,7 @@ export const isHostApp = typeof location !== 'undefined' && location.port === '7
 
 function Shell() {
   const loc = useLocation();
-  const immersive = /^\/(song\/[^/]+$|set\/|live|stage|host)/.test(loc.pathname);
+  const immersive = /^\/(song\/[^/]+$|set\/|live|stage|host|display)/.test(loc.pathname);
   return (
     <div className={`app ${immersive ? 'immersive' : ''}`}>
       <main className="main">
@@ -37,6 +38,7 @@ function Shell() {
           <Route path="/live" element={<LiveFollowPage />} />
           <Route path="/stage" element={<LiveFollowPage stage />} />
           <Route path="/host" element={<HostConsolePage />} />
+          <Route path="/display" element={<DisplayPage />} />
           <Route path="*" element={<Library />} />
         </Routes>
       </main>
