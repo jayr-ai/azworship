@@ -5,9 +5,10 @@ import { DndContext, PointerSensor, TouchSensor, closestCenter, useSensor, useSe
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
-  ALL_KEYS, ALL_MINOR_KEYS, arrangementToShorthand, parseChordPro, type Arrangement, type SetlistItem, type Song,
+  ALL_KEYS, ALL_MINOR_KEYS, arrangementToShorthand, getSingerKeys, parseChordPro, type Arrangement, type SetlistItem, type Song,
 } from '@azworship/core';
 import { db } from '../db';
+import { useKnownSingers } from '../components/SingerKeys';
 import {
   deleteSetlist, deleteSetlistItem, formatServiceDate, newSetlist, newSetlistItem, saveSetlist, saveSetlistItems,
 } from '../repo';
@@ -106,6 +107,7 @@ export function SetlistEditPage() {
         ) : (
           <h1 className="grow">{setlist.name}</h1>
         )}
+        {items.length > 0 && <Link className="btn" to={`/print?set=${setlist.id}`} title="Print or save the whole setlist as one PDF">🖨 PDF</Link>}
         {items.length > 0 && <Link className="btn primary" to={`/set/${setlist.id}/0`}>▶ Play</Link>}
       </header>
       {canEdit ? (
@@ -124,6 +126,8 @@ export function SetlistEditPage() {
       ) : (
         setlist.notes && <div className="notes">{setlist.notes}</div>
       )}
+
+      {canEdit && items.some((i) => i.songId) && <LeaderBar items={items} songById={songById} onApply={(next) => saveSetlistItems(next)} />}
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
@@ -176,6 +180,42 @@ export function SetlistEditPage() {
   );
 }
 
+/** Pick this service's worship leader: their key is set on every song they have one for. */
+function LeaderBar({ items, songById, onApply }: { items: SetlistItem[]; songById: Map<string, Song>; onApply: (items: SetlistItem[]) => void }) {
+  const singers = useKnownSingers();
+  const [leader, setLeader] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  if (singers.length === 0) return null;
+  const apply = () => {
+    let changed = 0;
+    let missing = 0;
+    const next = items.map((it) => {
+      const song = it.songId ? songById.get(it.songId) : null;
+      if (!song) return it;
+      const k = getSingerKeys(song.content).find((x) => x.singer.toLowerCase() === leader.toLowerCase());
+      if (!k) {
+        missing++;
+        return it;
+      }
+      if (it.keyOverride !== k.key) changed++;
+      return { ...it, keyOverride: k.key };
+    });
+    onApply(next);
+    setMsg(`${changed} key${changed === 1 ? '' : 's'} set for ${leader}.${missing ? ` ${missing} song${missing === 1 ? ' has' : 's have'} no key for ${leader} (unchanged).` : ''}`);
+  };
+  return (
+    <div className="leader-bar card">
+      <span>Worship leader</span>
+      <select value={leader} onChange={(e) => { setLeader(e.target.value); setMsg(null); }}>
+        <option value="">Choose…</option>
+        {singers.map((n) => <option key={n}>{n}</option>)}
+      </select>
+      <button className="btn small primary" disabled={!leader} onClick={apply}>Use their keys</button>
+      {msg && <span className="muted small">{msg}</span>}
+    </div>
+  );
+}
+
 function ItemEditor({ item, song, arrangements, onSave, onRemove }: {
   item: SetlistItem; song: Song | null; arrangements: Arrangement[]; onSave: (p: Partial<SetlistItem>) => void; onRemove: () => void;
 }) {
@@ -185,6 +225,16 @@ function ItemEditor({ item, song, arrangements, onSave, onRemove }: {
     <div className="item-editor card">
       {song && (
         <>
+          {getSingerKeys(song.content).length > 0 && (
+            <div className="singer-chips">
+              <span className="muted small">Sung by:</span>
+              {getSingerKeys(song.content).map((k) => (
+                <button key={k.singer} className={`btn small ${item.keyOverride === k.key ? 'primary' : ''}`} onClick={() => onSave({ keyOverride: k.key })}>
+                  {k.singer} ({k.key})
+                </button>
+              ))}
+            </div>
+          )}
           <div className="row wrap">
             <label>Key for this service
               <select value={item.keyOverride ?? ''} onChange={(e) => onSave({ keyOverride: e.target.value || null })}>

@@ -11,6 +11,7 @@ import { fetchRemoteVersions, cloudEnabled } from '../cloud';
 import { SongRenderer } from '../components/SongRenderer';
 import { ArrangementEditor } from '../components/ArrangementEditor';
 import { useCanEdit } from '../hooks';
+import { SingerKeysEditor } from '../components/SingerKeys';
 
 type Tab = 'chart' | 'details' | 'arrangements' | 'history';
 
@@ -172,6 +173,7 @@ function Editor({ initial, isNew }: { initial: Song; isNew: boolean }) {
             </label>
             <label>Capo<input type="number" min={0} max={11} value={song.capo} onChange={(e) => set('capo', Number(e.target.value) || 0)} /></label>
           </div>
+          <SingerKeysEditor content={song.content} onChange={(c) => set('content', c)} />
           <div className="row">
             <label>BPM<input type="number" min={0} max={300} value={song.bpm ?? ''} onChange={(e) => set('bpm', e.target.value ? Number(e.target.value) : null)} /></label>
             <label>Time signature

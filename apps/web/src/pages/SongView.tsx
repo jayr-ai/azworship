@@ -242,6 +242,7 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
             <div className="tool">
               <button className="btn" onClick={() => setMetro((m) => !m)}>Metronome</button>
               <button className="btn" onClick={fullscreen}>Full screen</button>
+              <Link className="btn" to={`/print?song=${song.id}&key=${encodeURIComponent(viewKey)}`}>🖨 Print / PDF</Link>
               <button className={`btn ${noteMode ? 'primary' : ''}`} onClick={() => setNoteMode((m) => !m)}>📝 {noteMode ? 'Done with notes' : 'Notes'}</button>
               {canEdit && <Link className="btn" to={`/song/${song.id}/edit`}>Edit</Link>}
             </div>

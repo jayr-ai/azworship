@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import SparkMD5 from 'spark-md5';
 import {
-  setSectionNote, transposeChord, transposeKey, keyInterval, parseChord, nashville, sbpKeyToPc, keyName, chordIntervals,
+  setSectionNote, setSingerKey, getSingerKeys, transposeChord, transposeKey, keyInterval, parseChord, nashville, sbpKeyToPc, keyName, chordIntervals,
   parseChordPro, collapseRepeatedSections, parseShorthand, resolveArrangement, arrangementToShorthand,
   smartPaste, isChordOnlyLine, stripHeaderBlock, parseSbpBackup, parseSbpDataFile, viewKeys, transformSection,
   guitarShapes, sbpLocalDate,
@@ -255,5 +255,17 @@ describe('section notes', () => {
   it('works with [Verse] style headers too', () => {
     const a = setSectionNote('[Verse 1]\nHello\n', 'Verse 1', 'Soft');
     expect(a).toBe('[Verse 1]\n{note: Soft}\nHello\n');
+  });
+});
+
+describe('singer keys', () => {
+  it('adds, changes and removes singer keys without touching the song', () => {
+    const song = '{title: X}\n{c: Verse}\n[G]Hello\n';
+    const a = setSingerKey(song, 'Mika', 'E');
+    expect(a).toBe('{title: X}\n{singer_key: Mika = E}\n{c: Verse}\n[G]Hello\n');
+    const b = setSingerKey(setSingerKey(a, 'Ate Joy', 'Bb'), 'mika', 'F#');
+    expect(getSingerKeys(b)).toEqual([{ singer: 'mika', key: 'F#' }, { singer: 'Ate Joy', key: 'Bb' }]);
+    expect(parseChordPro(b).sections[0].lines).toEqual(parseChordPro(song).sections[0].lines);
+    expect(setSingerKey(setSingerKey(b, 'Mika', null), 'Ate Joy', null)).toBe(song);
   });
 });

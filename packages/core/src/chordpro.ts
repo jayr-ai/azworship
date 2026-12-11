@@ -304,3 +304,46 @@ export function collapseRepeatedSections(content: string): { content: string; or
     .trim();
   return { content: out + '\n', order };
 }
+
+// ---------- Singer key profiles ----------
+// Stored in the song as "{singer_key: Mika = E}" lines, so they sync with the song.
+
+export interface SingerKey {
+  singer: string;
+  key: string;
+}
+
+const SINGER_KEY_RE = /^\{\s*singer_key\s*:\s*(.+?)\s*=\s*([A-G][#b]?m?)\s*\}\s*$/i;
+
+export function getSingerKeys(content: string): SingerKey[] {
+  const out: SingerKey[] = [];
+  for (const line of content.split(/\r?\n/)) {
+    const m = SINGER_KEY_RE.exec(line.trim());
+    if (m) out.push({ singer: m[1].trim(), key: m[2] });
+  }
+  return out;
+}
+
+/** Add, change or (key null) remove one singer's key. Lines go at the top of the song. */
+export function setSingerKey(content: string, singer: string, key: string | null): string {
+  const name = singer.replace(/[{}=]/g, '').replace(/\s+/g, ' ').trim();
+  if (!name) return content;
+  const lines = content.split('\n');
+  const same = (l: string) => {
+    const m = SINGER_KEY_RE.exec(l.trim());
+    return !!m && m[1].trim().toLowerCase() === name.toLowerCase();
+  };
+  const at = lines.findIndex(same);
+  const kept = lines.filter((l) => !same(l));
+  if (!key) return kept.join('\n');
+  const line = `{singer_key: ${name} = ${key}}`;
+  if (at >= 0) {
+    kept.splice(at, 0, line);
+    return kept.join('\n');
+  }
+  // After the title/meta lines and other singer keys.
+  let i = 0;
+  while (i < kept.length && /^\{\s*(title|t|subtitle|st|artist|key|tempo|time|capo|ccli|copyright|singer_key)\s*:/i.test(kept[i].trim())) i++;
+  kept.splice(i, 0, line);
+  return kept.join('\n');
+}

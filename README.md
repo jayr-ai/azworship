@@ -42,6 +42,10 @@ The Music Director's Mac runs **AZWorship Host**. Phones follow it over the loca
 - **Views by instrument** (phone ▸ Aa): Guitar/Keys chords, Vocals lyrics, Bass root notes, Drums song map, Numbers.
 - **Section notes**: on a song, ⚙︎ ▸ 📝 Notes ▸ + Note. Private notes (🔒) stay on that device and come along when
   you join Live; team notes (📌, editors) are saved in the song and everyone sees them, in Live too.
+- **Singer keys**: in a song's Details, add each leader's key (e.g. Mika = A). In a setlist, choose the **Worship
+  leader** and tap **Use their keys**, or pick "Sung by" per song.
+- **Print / PDF**: 🖨 on a song (⚙︎ menu) or a setlist: chord chart, lyrics only or numbers, 1 or 2 columns, with a
+  cover page for setlists. Choose "Save as PDF" in the print window.
 - **Rejoin Live** (one tap): after joining once, the app's Songs screen and Live tab show **Rejoin Live**, which goes
   straight back in, no code or scan. It works until the Music Director makes a new session code; then members type the
   new 3-digit number on the live page (or scan the new QR).

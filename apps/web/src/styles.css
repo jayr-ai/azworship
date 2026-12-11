@@ -341,3 +341,38 @@ label.check.big { font-weight: 600; }
 .note-add { margin-left: auto; font-size: 11px; text-transform: none; letter-spacing: 0; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
 .note-modal textarea { width: 100%; min-height: 70px; font-size: 16px; }
 .note-modal .note-who { display: flex; gap: 6px; margin: 8px 0; }
+
+.singer-keys { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.singer-row { align-items: center; gap: 6px; }
+.leader-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.singer-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---------- Print / PDF ---------- */
+.print-page { --bg: #fff; --surface: #fff; --text: #111; --muted: #555; --chord: #b45309; --section: #1d4ed8; --highlight: transparent; --border: #ddd;
+  background: #e5e7eb; color: #111; min-height: 100vh; padding-bottom: 40px; }
+.print-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; background: #f9fafb; color: #111; border-bottom: 1px solid #d1d5db; }
+.print-bar .btn:not(.primary), .print-bar select { background: #fff; color: #111; border: 1px solid #d1d5db; }
+.print-bar .check { color: #111; }
+.app.immersive .main:has(.print-page) { overflow: auto; }
+.print-sheet { background: #fff; color: #111; width: min(210mm, 100%); margin: 16px auto; padding: 14mm 14mm 12mm; box-sizing: border-box; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+.print-sheet .song-body { color: #111; }
+.print-sheet .chord { color: var(--chord); }
+.print-head h2 { margin: 0; font-size: 22px; }
+.print-meta { display: flex; flex-wrap: wrap; gap: 12px; color: #444; font-size: 13px; margin: 2px 0 10px; border-bottom: 1px solid #ddd; padding-bottom: 6px; }
+.print-item-note { font-size: 12px; color: #92400e; margin: 2px 0 6px; }
+.print-foot { margin-top: 12px; font-size: 10px; color: #666; border-top: 1px solid #eee; padding-top: 4px; }
+.print-cover h1 { font-size: 30px; margin: 0 0 4px; }
+.print-cover ol { font-size: 16px; line-height: 1.8; }
+.print-date { color: #444; margin: 0 0 8px; }
+.print-notes { background: #fef3c7; padding: 8px 10px; border-radius: 6px; }
+.print-sheet .note-shared { background: #fef3c7; color: #92400e; }
+.print-sheet .note-private { background: #e0f2fe; color: #075985; }
+@media print {
+  @page { size: A4; margin: 0; }
+  html, body, #root, .app, .main { height: auto !important; overflow: visible !important; }
+  body, .app, .print-page { background: #fff !important; }
+  .no-print, nav, .tabbar { display: none !important; }
+  .print-sheet { box-shadow: none; margin: 0; width: auto; page-break-after: always; break-after: page; }
+  .print-sheet:last-child { page-break-after: auto; break-after: auto; }
+  .print-sheet .sec { break-inside: avoid; }
+}
