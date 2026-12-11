@@ -165,16 +165,17 @@ function TeamSync() {
       </div>
       <div className="card">
         <h3>Music Director sign in</h3>
-        <p className="muted small">Sign in with email to create the team or manage it from another device. We email you a 6-digit code.</p>
+        <p className="muted small">Sign in with email to create the team or manage it. We email you a sign-in link: open it on this same computer or phone, in the same browser.</p>
         {!who || who === '(guest device)' ? (
           !sentTo ? (
             <>
               <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-              <button className="btn" disabled={busy || !email} onClick={() => run(async () => { await sendEmailCode(email); setSentTo(email); }, 'Code sent. Check your email.')}>Send code</button>
+              <button className="btn" disabled={busy || !email} onClick={() => run(async () => { await sendEmailCode(email); setSentTo(email); }, 'Sign-in link sent. Check your email (and spam).')}>Email me a sign-in link</button>
             </>
           ) : (
             <>
-              <label>Code from email<input inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value.trim())} className="mono" /></label>
+              <p className="small">We sent a link to <strong>{sentTo}</strong>. Open it on this device; AZWorship opens signed in. Then go to Settings → Team &amp; Sync to create the team. If your email shows a 6-digit code instead, enter it below.</p>
+              <label>Code from email (optional)<input inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value.trim())} className="mono" /></label>
               <button className="btn primary" disabled={busy || code.length < 6} onClick={() => run(async () => {
                 await verifyEmailCode(sentTo, code);
                 setWho(await signedInEmail());

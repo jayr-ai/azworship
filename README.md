@@ -54,15 +54,14 @@ Without Supabase settings the app runs fully on one device ("Local only").
 2. **SQL Editor** → paste all of [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql) → **Run**.
 3. **Authentication → Sign In / Providers**: make sure **Email** is on, and turn on **Allow anonymous sign-ins**
    (team members join with an invite code, no email needed).
-4. **Authentication → Emails → Magic Link** template: add the code line so the director can sign in inside the installed
-   app (links open Safari, codes work everywhere):
-   ```html
-   <p>Your AZWorship code: <strong>{{ .Token }}</strong></p>
-   ```
-5. **Project Settings → API**: copy the Project URL and the `anon` public key into `apps/web/.env`
+4. **Authentication → URL Configuration**: set **Site URL** to the app address (e.g. `https://jayr-ai.github.io/azworship/`).
+   The director signs in with the link in Supabase's standard email; open it on the same device and browser.
+   (The free built-in email can't be customised. With custom SMTP you can add `{{ .Token }}` to the Magic Link template
+   and use the optional 6-digit code box instead, handy on iPhone where email links open Safari.)
+5. **Project Settings → API Keys**: copy the Project URL (`https://<project-ref>.supabase.co`, the ref is in the dashboard address) and the Publishable key (or legacy `anon` key) into `apps/web/.env`
    (copy `apps/web/.env.example`). For the hosted app, add them as GitHub repository secrets
    `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. The anon key is meant to be public; the row-level security rules protect the data.
-6. In the app: **Settings → Team & Sync → Music Director sign in** → email code → **Create team**.
+6. In the app: **Settings → Team & Sync → Music Director sign in** → open the emailed link → **Create team**.
    Your songs upload, and an invite code appears.
 7. Team members: open the app → **Settings → Team & Sync → Join a team** → name + invite code.
 
