@@ -225,7 +225,7 @@ function HostConsole({ info }: { info: HostInfo }) {
                 {filtered.map((s) => (
                   <button key={s.id} className={`host-row ${s.id === previewId ? 'on' : ''} ${s.id === live?.song?.id ? 'is-live' : ''}`} onClick={() => pickPreview(s)}>
                     <span>{s.title}<span className="muted small"> {s.artist}</span></span>
-                    <span className="pill">{s.playKey ?? s.key}</span>
+                    <span className="row-meta">{s.bpm ? <span className="bpm-tag">{s.bpm} BPM</span> : null}<span className="pill">{s.playKey ?? s.key}</span></span>
                   </button>
                 ))}
                 {!filtered.length && <p className="muted small">No songs. Use “Edit library” to import or add songs.</p>}
@@ -242,7 +242,7 @@ function HostConsole({ info }: { info: HostInfo }) {
                   return (
                     <button key={it.id} className={`host-row ${s && s.id === previewId ? 'on' : ''}`} onClick={() => s && pickPreview(s, it.keyOverride ?? s.playKey ?? s.key, it.arrangementId ?? 'default')}>
                       <span>{s ? s.title : <em>{it.text || 'Text item'}</em>}</span>
-                      {s && <span className="pill">{it.keyOverride ?? s.playKey ?? s.key}</span>}
+                      {s && <span className="row-meta">{s.bpm ? <span className="bpm-tag">{s.bpm} BPM</span> : null}<span className="pill">{it.keyOverride ?? s.playKey ?? s.key}</span></span>}
                     </button>
                   );
                 })}
@@ -264,7 +264,7 @@ function HostConsole({ info }: { info: HostInfo }) {
         {/* Preview */}
         <section className="host-col host-preview">
           <div className="host-col-head">
-            <span className="seg">
+            <span className="chart-toggle">
               <button className={chart === 'live' ? 'on' : ''} onClick={() => setChart('live')}>● Live chart</button>
               <button className={chart === 'preview' ? 'on' : ''} onClick={() => setChart('preview')}>Preview</button>
             </span>
@@ -387,7 +387,9 @@ function HostConsole({ info }: { info: HostInfo }) {
                 {live.metro.running ? 'Stop' : 'Start'}
               </button>
               <BeatDots metro={live.metro} beat={beat} />
-              <button className={`btn small ghost`} onClick={() => setClickSound(!clickSound)} title="Click on this Mac">{clickSound ? '🔊' : '🔇'}</button>
+              <button className={`btn small click-toggle ${clickSound ? 'primary' : ''}`} onClick={() => setClickSound(!clickSound)} title="Hear the metronome click on this Mac">
+                {clickSound ? '🔊 Click sound: On' : '🔇 Click sound: Off'}
+              </button>
             </div>
           )}
 
