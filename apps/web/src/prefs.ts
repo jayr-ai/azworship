@@ -35,6 +35,10 @@ export interface Prefs {
   capoBySong: Record<string, number>;
   /** Private section notes on this device: songId -> sectionId -> text. */
   notesBySong: Record<string, Record<string, string>>;
+  /** Rehearsal loops on this device: songId -> named A-B loops (seconds in the reference video). */
+  loopsBySong?: Record<string, { name: string; a: number; b: number }[]>;
+  /** Practice link a member added for themselves when the song has none: songId -> URL. */
+  refBySong?: Record<string, string>;
   metronome: {
     flash: 'full' | 'border' | 'off';
     accentColor: string;

@@ -376,3 +376,11 @@ label.check.big { font-weight: 600; }
   .print-sheet:last-child { page-break-after: auto; break-after: auto; }
   .print-sheet .sec { break-inside: avoid; }
 }
+
+/* ---------- Rehearsal ---------- */
+.rehearse { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.rehearse-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.rehearse-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.yt-box { width: 100%; max-width: 560px; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; }
+.yt-box iframe, .yt-box > div { width: 100%; height: 100%; }
+.loop-chip { display: inline-flex; gap: 2px; }

@@ -9,6 +9,7 @@ import { useCanEdit, useWakeLock } from '../hooks';
 import { SongRenderer, useRenderedSections } from '../components/SongRenderer';
 import { ChordDiagram } from '../components/ChordDiagram';
 import { MetronomePanel } from '../components/MetronomePanel';
+import { RehearsalPanel } from '../components/Rehearsal';
 
 /** /song/:id */
 export function SongPage() {
@@ -101,6 +102,8 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
   const [scrolling, setScrolling] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [noteMode, setNoteMode] = useState(false);
+  const [rehearse, setRehearse] = useState(false);
+  const [metroBpm, setMetroBpm] = useState<number | null>(null);
   const [noteFor, setNoteFor] = useState<Section | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -250,6 +253,7 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
         )}
       </div>
       <div className="song-scroll" ref={scroller} onDoubleClick={() => setScrolling((s) => !s)}>
+        {rehearse && <RehearsalPanel key={song.id} song={song} prefs={prefs} onMetronome={(bpm) => { setMetroBpm(bpm); setMetro(true); }} />}
         {(song.notes || item?.notes) && (
           <div className="notes">
             {item?.notes && <div><strong>Set note:</strong> {item.notes}</div>}
@@ -272,10 +276,11 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
         {song.copyright && <div className="copyright">{song.copyright}{song.ccli ? ` · CCLI ${song.ccli}` : ''}</div>}
       </div>
       <div className="fab-row">
-        <button className={`fab ${metro ? 'on' : ''}`} onClick={() => setMetro((m) => !m)} aria-label="Metronome">♩</button>
+        <button className={`fab ${rehearse ? 'on' : ''}`} onClick={() => setRehearse((r) => !r)} aria-label="Rehearse" title="Rehearse: reference video, slow down, loop">🎧</button>
+        <button className={`fab ${metro ? 'on' : ''}`} onClick={() => { setMetroBpm(null); setMetro((m) => !m); }} aria-label="Metronome">♩</button>
         <button className={`fab ${scrolling ? 'on' : ''}`} onClick={() => setScrolling((s) => !s)} aria-label="Auto-scroll">{scrolling ? '❚❚' : '▼'}</button>
       </div>
-      {metro && <MetronomePanel initialBpm={song.bpm} initialTimeSig={song.timeSignature} prefs={prefs} onClose={() => setMetro(false)} />}
+      {metro && <MetronomePanel key={metroBpm ?? 'song'} initialBpm={metroBpm ?? song.bpm} initialTimeSig={song.timeSignature} prefs={prefs} onClose={() => setMetro(false)} />}
       {noteFor && <NoteEditor song={song} section={noteFor} canShare={canEdit} initialMine={prefs.notesBySong[song.id]?.[noteFor.id] ?? ''} onClose={() => setNoteFor(null)} />}
       {diagram && <ChordDiagram chord={diagram} instrument={prefs.diagramInstrument} onClose={() => setDiagram(null)} />}
     </div>
