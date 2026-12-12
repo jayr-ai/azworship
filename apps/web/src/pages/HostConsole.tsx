@@ -16,6 +16,8 @@ import { itemLabel, setlistToLive, toLiveSong } from '../live/liveSong';
 import { createTapTempo } from '../metronome';
 import { formatServiceDate } from '../repo';
 import { FollowSong, useShownCue } from './LiveFollow';
+import { PadControls } from '../components/PadControls';
+import { pads, usePad } from '../pads';
 
 interface HostInfo {
   session: string;
@@ -92,6 +94,14 @@ function HostConsole({ info }: { info: HostInfo }) {
   const [clickSound, setClickSound] = useState(false);
   const [customCue, setCustomCue] = useState('');
   const logoText = useLocal<string>('hostLogoText', 'Welcome');
+  const padFollow = useLocal<boolean>('hostPadFollow', true);
+  const padState = usePad();
+  // When the live key changes (next song, or key +/-), move a playing pad there.
+  const liveKey = live?.key ?? live?.song?.key ?? null;
+  useEffect(() => {
+    if (padFollow && padState.playing && liveKey && liveKey !== padState.key) pads.play(liveKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKey, padFollow]);
   /** Middle column: the live chart (follows the sections you press) or the song you are preparing. */
   const [chart, setChart] = useState<'live' | 'preview'>('live');
   const customCues = useLocal<string[]>('hostCustomCues', []);
@@ -178,6 +188,11 @@ function HostConsole({ info }: { info: HostInfo }) {
       else if (e.key === 'Escape') h.cmd({ type: 'cue', text: null });
       else if (e.key === 'b' || e.key === 'B') h.cmd({ type: 'blank', blank: !h.live?.blank });
       else if (e.key === 'm' || e.key === 'M') h.live && h.cmd({ type: 'metro', running: !h.live.metro.running });
+      else if (e.key === 'p' || e.key === 'P') {
+        const k = h.live?.key ?? h.live?.song?.key;
+        if (pads.state.playing) pads.stop();
+        else if (k) pads.play(k);
+      }
       else {
         const c = DEFAULT_CUES.find((x) => x.key === e.key);
         if (c) h.cue(c.text, c.tone);
@@ -394,6 +409,10 @@ function HostConsole({ info }: { info: HostInfo }) {
               </button>
             </div>
           )}
+
+          <h4>Pad <span className="muted small">(plays on this Mac: send it to the sound desk)</span></h4>
+          <PadControls songKey={live?.key ?? live?.song?.key ?? null} compact />
+          <label className="check small"><input type="checkbox" checked={padFollow} onChange={(e) => void setLocal('hostPadFollow', e.target.checked)} /> Pad follows the live key (crossfades when you deploy the next song)</label>
 
           <h4>Projector</h4>
           <div className="host-row-ctl">

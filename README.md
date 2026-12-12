@@ -49,6 +49,9 @@ The Music Director's Mac runs **AZWorship Host**. Phones follow it over the loca
 - **Rehearse** (🎧 on a song): plays the song's YouTube reference, slows it to 50-90%, loops any part (A / B, save
   named loops on this device) and opens the metronome at the matching practice tempo. Members can paste their own
   practice link if the song has none.
+- **Pads** (〰 on a song, or the Pad row on the Host): an ambient pad in the song's key, made in the app (works
+  offline). Warm / Airy / Bright, volume, keeps playing between songs, crossfades to a new key, fades out on Stop.
+  On the Host it follows the live key; press P to start or stop.
 - **Rejoin Live** (one tap): after joining once, the app's Songs screen and Live tab show **Rejoin Live**, which goes
   straight back in, no code or scan. It works until the Music Director makes a new session code; then members type the
   new 3-digit number on the live page (or scan the new QR).

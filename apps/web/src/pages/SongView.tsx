@@ -10,6 +10,8 @@ import { SongRenderer, useRenderedSections } from '../components/SongRenderer';
 import { ChordDiagram } from '../components/ChordDiagram';
 import { MetronomePanel } from '../components/MetronomePanel';
 import { RehearsalPanel } from '../components/Rehearsal';
+import { PadControls } from '../components/PadControls';
+import { usePad } from '../pads';
 
 /** /song/:id */
 export function SongPage() {
@@ -103,6 +105,8 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
   const [toolsOpen, setToolsOpen] = useState(false);
   const [noteMode, setNoteMode] = useState(false);
   const [rehearse, setRehearse] = useState(false);
+  const [padOpen, setPadOpen] = useState(false);
+  const pad = usePad();
   const [metroBpm, setMetroBpm] = useState<number | null>(null);
   const [noteFor, setNoteFor] = useState<Section | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -275,7 +279,14 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
         )}
         {song.copyright && <div className="copyright">{song.copyright}{song.ccli ? ` · CCLI ${song.ccli}` : ''}</div>}
       </div>
+      {padOpen && (
+        <div className="pad-bar">
+          <div className="pad-bar-head"><strong>〰 Pad</strong><span className="muted small">Keeps playing between songs. Stop fades out.</span><button className="btn ghost small" onClick={() => setPadOpen(false)} aria-label="Close pad">✕</button></div>
+          <PadControls songKey={viewKey} />
+        </div>
+      )}
       <div className="fab-row">
+        <button className={`fab ${padOpen ? 'on' : ''} ${pad.playing ? 'pad-on' : ''}`} onClick={() => setPadOpen((o) => !o)} aria-label="Pad" title="Ambient pad in the song's key">〰</button>
         <button className={`fab ${rehearse ? 'on' : ''}`} onClick={() => setRehearse((r) => !r)} aria-label="Rehearse" title="Rehearse: reference video, slow down, loop">🎧</button>
         <button className={`fab ${metro ? 'on' : ''}`} onClick={() => { setMetroBpm(null); setMetro((m) => !m); }} aria-label="Metronome">♩</button>
         <button className={`fab ${scrolling ? 'on' : ''}`} onClick={() => setScrolling((s) => !s)} aria-label="Auto-scroll">{scrolling ? '❚❚' : '▼'}</button>
