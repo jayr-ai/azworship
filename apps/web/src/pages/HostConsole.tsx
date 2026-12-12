@@ -69,7 +69,7 @@ function JumpCountdown({ label, at, onNow, onCancel }: { label: string; at: numb
   return (
     <span className="lv-cue-on tone-go lv-jumping" role="status">
       → <strong>{label}</strong> in {left}s
-      <button className="lv-now" onClick={onNow}>Now</button>
+      <button className="lv-jump-now" onClick={onNow}>Now</button>
       <button className="lv-x" onClick={onCancel} aria-label="Cancel the jump" title="Cancel the jump (stay here)">✕</button>
     </span>
   );

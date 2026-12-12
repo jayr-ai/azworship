@@ -543,7 +543,7 @@ button.host-presence:hover { background: var(--bg); color: var(--text); }
 .set-order .num { display: inline-block; width: 20px; color: var(--muted); font-weight: 700; font-size: 13px; }
 .lv-jumpdelay { min-height: 24px !important; height: 24px; padding: 0 6px !important; font-size: 11px !important; font-weight: 700; text-transform: none; letter-spacing: 0; border-radius: 6px !important; color: var(--muted); }
 .lv-jumping { border-color: var(--accent); }
-.lv-now { border: 0; background: var(--accent); color: #06130b; font-weight: 800; font-size: 11px; border-radius: 999px; padding: 2px 8px; cursor: pointer; }
+.lv-jump-now { border: 0; background: var(--accent); color: #06130b; font-weight: 800; font-size: 11px; border-radius: 999px; padding: 2px 8px; cursor: pointer; }
 .lv .blk.pending { outline: 2px dashed var(--accent); outline-offset: 1px; animation: cue-pulse .6s ease-in-out infinite alternate; }
 .pad-hint { flex: 1 1 100%; margin: 0; }
 .pad-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
