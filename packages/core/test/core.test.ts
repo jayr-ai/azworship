@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import SparkMD5 from 'spark-md5';
 import {
-  setSectionNote, setSingerKey, getSingerKeys, transposeChord, transposeKey, keyInterval, parseChord, nashville, sbpKeyToPc, keyName, chordIntervals,
+  parseOnSong, parseCsv, mapCsvColumns, csvCell, setSectionNote, setSingerKey, getSingerKeys, transposeChord, transposeKey, keyInterval, parseChord, nashville, sbpKeyToPc, keyName, chordIntervals,
   parseChordPro, collapseRepeatedSections, parseShorthand, resolveArrangement, arrangementToShorthand,
   smartPaste, isChordOnlyLine, stripHeaderBlock, parseSbpBackup, parseSbpDataFile, viewKeys, transformSection,
   guitarShapes, sbpLocalDate,
@@ -267,5 +267,24 @@ describe('singer keys', () => {
     expect(getSingerKeys(b)).toEqual([{ singer: 'mika', key: 'F#' }, { singer: 'Ate Joy', key: 'Bb' }]);
     expect(parseChordPro(b).sections[0].lines).toEqual(parseChordPro(song).sections[0].lines);
     expect(setSingerKey(setSingerKey(b, 'Mika', null), 'Ate Joy', null)).toBe(song);
+  });
+});
+
+describe('imports', () => {
+  it('reads an OnSong file: plain title and artist lines, labels, flow', () => {
+    const r = parseOnSong('Way Maker\nSinach\nKey: E\nTempo: 68 bpm\nFlow: V1 C V2 C B\nCCLI: 7115744\n\nVerse 1:\nE        B\nYou are here\n');
+    expect(r?.header).toEqual({ title: 'Way Maker', artist: 'Sinach', key: 'E', tempo: '68', flow: 'V1 C V2 C B', ccli: '7115744' });
+    expect(r?.body.startsWith('Verse 1:')).toBe(true);
+  });
+  it('leaves plain lyrics and ChordPro alone', () => {
+    expect(parseOnSong('Amazing grace\nhow sweet the sound\n')).toBeNull();
+    expect(parseOnSong('{title: X}\n[G]Hi\n')).toBeNull();
+  });
+  it('parses CSV with quotes and maps columns', () => {
+    const rows = parseCsv('Title,Author,BPM,CCLI #,Link\n"Holy, Holy",Heber,72,1156,https://youtu.be/x\nNew "Song",,,,\n');
+    expect(rows[1]).toEqual(['Holy, Holy', 'Heber', '72', '1156', 'https://youtu.be/x']);
+    expect(mapCsvColumns(rows[0])).toEqual(['title', 'artist', 'bpm', 'ccli', 'referenceUrl']);
+    expect(parseCsv('a;b\n1;2')).toEqual([['a', 'b'], ['1', '2']]);
+    expect(csvCell('He said "hi", ok')).toBe('"He said ""hi"", ok"');
   });
 });

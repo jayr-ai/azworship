@@ -49,6 +49,11 @@ The Music Director's Mac runs **AZWorship Host**. Phones follow it over the loca
 - **Rehearse** (🎧 on a song): plays the song's YouTube reference, slows it to 50-90%, loops any part (A / B, save
   named loops on this device) and opens the metronome at the matching practice tempo. Members can paste their own
   practice link if the song has none.
+- **More imports** (Add songs): OnSong files (title, artist, Key, Tempo, CCLI, and the Flow line becomes the
+  song order), ChordPro and text files, PDF charts (Paste / PDF: chords are placed over the right words even in
+  proportional fonts; scanned PDFs have no text and cannot be read), and Song details (CSV): download your list,
+  fill in BPM, keys, CCLI, links and tags in a spreadsheet, bring it back. Songs match by title; lyrics are never
+  changed; missing songs can be added.
 - **Pads** (〰 on a song, or the Pad row on the Host): an ambient pad in the song's key, made in the app (works
   offline). Warm / Airy / Bright, volume, keeps playing between songs, crossfades to a new key, fades out on Stop.
   On the Host it follows the live key; press P to start or stop.

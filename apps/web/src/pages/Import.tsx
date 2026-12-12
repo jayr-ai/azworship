@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ALL_KEYS, ALL_MINOR_KEYS, blankSong, keyName, parseChordPro, parseKey, parseSbpBackup, smartPaste, stripHeaderBlock,
+  ALL_KEYS, ALL_MINOR_KEYS, blankSong, keyName, parseChordPro, parseKey, parseOnSong, parseSbpBackup, parseShorthand, smartPaste, stripHeaderBlock,
 } from '@azworship/core';
-import { applySbpImport, createSong, importBackup, planSbpImport, type ConflictChoice, type ImportPlan } from '../repo';
+import { applySbpImport, createSong, importBackup, newArrangement, planSbpImport, saveArrangement, type ConflictChoice, type ImportPlan } from '../repo';
+import { CsvImport, CSV_HANDOFF } from './CsvImport';
+
+const PASTE_HANDOFF = 'az-paste-handoff';
 import { useCanEdit } from '../hooks';
 import { SongRenderer } from '../components/SongRenderer';
 import { usePrefs } from '../prefs';
 
 export function ImportPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'paste' ? 'paste' : 'files';
+  const tab = params.get('tab') === 'paste' ? 'paste' : params.get('tab') === 'csv' ? 'csv' : 'files';
   const canEdit = useCanEdit();
   if (!canEdit) return <div className="page">Only the music director or editors can import songs.</div>;
   return (
@@ -18,9 +21,10 @@ export function ImportPage() {
       <header className="page-head"><h1>Add songs</h1></header>
       <nav className="tabs">
         <button className={tab === 'files' ? 'on' : ''} onClick={() => setParams({})}>Import files</button>
-        <button className={tab === 'paste' ? 'on' : ''} onClick={() => setParams({ tab: 'paste' })}>Paste</button>
+        <button className={tab === 'paste' ? 'on' : ''} onClick={() => setParams({ tab: 'paste' })}>Paste / PDF</button>
+        <button className={tab === 'csv' ? 'on' : ''} onClick={() => setParams({ tab: 'csv' })}>Song details (CSV)</button>
       </nav>
-      {tab === 'files' ? <FileImport /> : <PasteImport />}
+      {tab === 'files' ? <FileImport /> : tab === 'csv' ? <CsvImport /> : <PasteImport />}
     </div>
   );
 }
@@ -46,6 +50,16 @@ function FileImport() {
         if (name.endsWith('.sbpbackup') || name.endsWith('.sbp')) {
           const result = parseSbpBackup(new Uint8Array(await f.arrayBuffer()));
           setPlan(await planSbpImport(result));
+        } else if (name.endsWith('.pdf')) {
+          const { pdfToText } = await import('../pdfText');
+          const r = await pdfToText(f);
+          sessionStorage.setItem(PASTE_HANDOFF, r.text);
+          nav('/import?tab=paste');
+          return;
+        } else if (name.endsWith('.csv')) {
+          sessionStorage.setItem(CSV_HANDOFF, await f.text());
+          nav('/import?tab=csv');
+          return;
         } else if (name.endsWith('.json')) {
           const n = await importBackup(await f.text());
           setMsg(`Restored ${n} songs from AZWorship backup.`);
@@ -82,9 +96,9 @@ function FileImport() {
   return (
     <div className="import">
       <label className="drop">
-        <input type="file" multiple accept=".sbpbackup,.sbp,.cho,.chordpro,.chopro,.pro,.crd,.txt,.onsong,.json" onChange={(e) => onFiles(e.target.files)} hidden />
+        <input type="file" multiple accept=".sbpbackup,.sbp,.cho,.chordpro,.chopro,.pro,.crd,.txt,.onsong,.json,.pdf,.csv" onChange={(e) => onFiles(e.target.files)} hidden />
         <strong>Choose files</strong>
-        <span className="muted small">SongbookPro backup (.sbpbackup), ChordPro (.cho, .chordpro, .pro), plain text with chords, or an AZWorship backup (.json)</span>
+        <span className="muted small">SongbookPro backup (.sbpbackup), OnSong (.onsong), ChordPro (.cho, .pro), text with chords (.txt), a PDF chart, a CSV of song details, or an AZWorship backup (.json). You can pick many at once.</span>
       </label>
       {busy && <p className="muted">Working…</p>}
       {err && <p className="error">{err}</p>}
@@ -142,24 +156,52 @@ function FileImport() {
   );
 }
 
-async function importTextSong(text: string, filename: string) {
-  const pasted = smartPaste(text);
+/** Read a song from text: OnSong (title/artist lines + labels), ChordPro, or chords over lyrics. */
+export function readSongText(text: string) {
+  const on = parseOnSong(text);
+  const pasted = smartPaste(on ? on.body : text);
   const parsed = parseChordPro(pasted.content);
-  const head = stripHeaderBlock(text).meta;
-  const k = parseKey(parsed.meta.key ?? pasted.meta.key ?? head.key ?? '');
-  await createSong(
+  const head = on ? {} : stripHeaderBlock(text).meta;
+  const h = on?.header ?? {};
+  const pick = (...v: (string | undefined)[]) => v.find((x) => x && x.trim()) ?? undefined;
+  const meta = {
+    title: pick(parsed.meta.title, h.title, pasted.meta.title, head.title),
+    artist: pick(parsed.meta.artist, h.artist, pasted.meta.artist, head.artist),
+    key: pick(parsed.meta.key, h.key, pasted.meta.key, head.key),
+    tempo: pick(parsed.meta.tempo, h.tempo, pasted.meta.tempo, head.tempo),
+    time: pick(parsed.meta.time, h.time, pasted.meta.time, head.time),
+    capo: pick(parsed.meta.capo, h.capo, pasted.meta.capo, head.capo),
+    ccli: pick(parsed.meta.ccli, h.ccli),
+    copyright: pick(parsed.meta.copyright, h.copyright),
+  };
+  return { content: stripMetaDirectives(pasted.content), meta, flow: h.flow ?? null, stats: pasted.stats };
+}
+
+/** OnSong "Flow: V1 C V2 C B" becomes the song's default order, when every part matches a section. */
+async function saveFlow(songId: string, content: string, flow: string | null) {
+  if (!flow) return;
+  const { items, errors } = parseShorthand(flow, parseChordPro(content).sections.filter((x) => x.label));
+  if (!items.length || errors.length) return;
+  await saveArrangement({ ...newArrangement(songId, 'Flow'), sequence: items, isDefault: true });
+}
+
+async function importTextSong(text: string, filename: string) {
+  const r = readSongText(text);
+  const k = parseKey(r.meta.key ?? '');
+  const song = await createSong(
     blankSong({
-      title: parsed.meta.title || pasted.meta.title || filename.replace(/\.[^.]+$/, ''),
-      artist: parsed.meta.artist || pasted.meta.artist || '',
+      title: r.meta.title || filename.replace(/\.[^.]+$/, ''),
+      artist: r.meta.artist || '',
       key: k ? keyName(k) : 'C',
-      bpm: Number(parsed.meta.tempo ?? pasted.meta.tempo) || null,
-      timeSignature: parsed.meta.time ?? pasted.meta.time ?? null,
-      capo: Number(parsed.meta.capo ?? pasted.meta.capo) || 0,
-      ccli: parsed.meta.ccli ?? null,
-      copyright: parsed.meta.copyright ?? null,
-      content: stripMetaDirectives(pasted.content),
+      bpm: Number(r.meta.tempo) || null,
+      timeSignature: r.meta.time ?? null,
+      capo: Number(r.meta.capo) || 0,
+      ccli: r.meta.ccli ?? null,
+      copyright: r.meta.copyright ?? null,
+      content: r.content,
     }),
   );
+  await saveFlow(song.id, r.content, r.flow);
 }
 
 function stripMetaDirectives(content: string): string {
@@ -173,11 +215,17 @@ function stripMetaDirectives(content: string): string {
 function PasteImport() {
   const nav = useNavigate();
   const prefs = usePrefs();
-  const [raw, setRaw] = useState('');
+  const [raw, setRaw] = useState(() => {
+    // Text handed over from a PDF dropped on the Files tab.
+    const t = sessionStorage.getItem(PASTE_HANDOFF) ?? '';
+    sessionStorage.removeItem(PASTE_HANDOFF);
+    return t;
+  });
+  const [pdfMsg, setPdfMsg] = useState('');
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
   const [key, setKey] = useState('');
-  const result = raw.trim() ? smartPaste(raw) : null;
+  const result = raw.trim() ? readSongText(raw) : null;
   const detectedKey = result?.meta.key && parseKey(result.meta.key) ? keyName(parseKey(result.meta.key)!) : '';
   const finalKey = key || detectedKey || 'C';
 
@@ -189,15 +237,40 @@ function PasteImport() {
         artist: artist || result.meta.artist || '',
         key: finalKey,
         bpm: Number(result.meta.tempo) || null,
-        content: stripMetaDirectives(result.content),
+        timeSignature: result.meta.time ?? null,
+        capo: Number(result.meta.capo) || 0,
+        ccli: result.meta.ccli ?? null,
+        copyright: result.meta.copyright ?? null,
+        content: result.content,
       }),
     );
+    await saveFlow(s.id, result.content, result.flow);
     nav(`/song/${s.id}`);
   };
 
   return (
     <div className="paste">
-      <p className="muted small">Paste a song from anywhere: chords above lyrics, or ChordPro. Section names like "Verse 1" or "[Chorus]" become sections.</p>
+      <p className="muted small">Paste a song from anywhere: chords above lyrics, OnSong or ChordPro. Section names like "Verse 1" or "[Chorus]" become sections.</p>
+      <div className="row wrap">
+        <label className="btn small">
+          📄 Open a PDF chart
+          <input type="file" accept="application/pdf,.pdf" hidden onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            setPdfMsg('Reading the PDF…');
+            try {
+              const { pdfToText } = await import('../pdfText');
+              const r = await pdfToText(f);
+              setRaw(r.text);
+              setPdfMsg(r.text.trim() ? `Read ${r.pages} page${r.pages > 1 ? 's' : ''}. Check the chords line up below, then save.` : 'This PDF has no text in it (probably a scanned picture), so it cannot be read. Type or paste the song instead.');
+            } catch (err) {
+              setPdfMsg(`Could not read the PDF: ${(err as Error).message}`);
+            }
+          }} />
+        </label>
+        {pdfMsg && <span className="muted small">{pdfMsg}</span>}
+      </div>
       <div className="row wrap">
         <input className="grow" placeholder={result?.meta.title || 'Title'} value={title} onChange={(e) => setTitle(e.target.value)} />
         <input className="grow" placeholder={result?.meta.artist || 'Artist'} value={artist} onChange={(e) => setArtist(e.target.value)} />
