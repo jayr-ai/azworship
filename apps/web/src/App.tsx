@@ -5,6 +5,7 @@ import { startAutoSync } from './cloud';
 import { Library } from './pages/Library';
 import { SetPlayerPage, SongPage } from './pages/SongView';
 import { SongEditPage } from './pages/SongEdit';
+import { HarmonyPage } from './pages/Harmony';
 import { SetlistEditPage, SetlistsPage } from './pages/Setlists';
 import { ImportPage } from './pages/Import';
 import { SettingsPage } from './pages/Settings';
@@ -30,6 +31,7 @@ function Shell() {
           <Route path="/song/new" element={<SongEditPage />} />
           <Route path="/song/:id" element={<SongPage />} />
           <Route path="/song/:id/edit" element={<SongEditPage />} />
+          <Route path="/song/:id/harmony" element={<HarmonyPage />} />
           <Route path="/sets" element={<SetlistsPage />} />
           <Route path="/sets/:id" element={<SetlistEditPage />} />
           <Route path="/set/:setId/:index" element={<SetPlayerPage />} />

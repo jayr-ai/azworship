@@ -1,7 +1,7 @@
 // Supabase auth + team membership + sync. Everything here is optional: with no
 // VITE_SUPABASE_* env vars the app runs fully local on one device.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { db, SYNCED_TABLES, type SyncedTable } from './db';
+import { db, OPTIONAL_TABLES, SYNCED_TABLES, type SyncedTable } from './db';
 import { getLocal, setLocal } from './prefs';
 import { getSession, type TeamSession } from './repo';
 import { onSyncRequested } from './syncBus';
@@ -19,8 +19,26 @@ export const cloudEnabled = !!supabase;
 
 // ---------- column mapping ----------
 const TABLE_NAME: Record<SyncedTable, string> = {
-  folders: 'folders', songs: 'songs', arrangements: 'arrangements', setlists: 'setlists', setlistItems: 'setlist_items',
+  folders: 'folders', songs: 'songs', arrangements: 'arrangements', setlists: 'setlists', setlistItems: 'setlist_items', harmonies: 'harmonies',
 };
+
+/** The server does not have this table yet (its migration has not been run). */
+const isMissingTable = (msg: string) => /does not exist|could not find the table|PGRST205|42P01/i.test(msg);
+
+/** Run one table's sync step; a table added later whose SQL is not run yet is skipped, not fatal. */
+async function optional<T>(t: SyncedTable, fn: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    const r = await fn();
+    if (OPTIONAL_TABLES.has(t)) await setLocal(`missingTable:${t}`, false);
+    return r;
+  } catch (e) {
+    if (OPTIONAL_TABLES.has(t) && isMissingTable((e as Error).message)) {
+      await setLocal(`missingTable:${t}`, true);
+      return fallback;
+    }
+    throw e;
+  }
+}
 
 const toSnake = (k: string) => k.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
 const toCamel = (k: string) => k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -238,7 +256,7 @@ async function doSync(): Promise<SyncResult> {
     const canEdit = session.role === 'director' || session.role === 'editor';
     let pushed = 0;
     if (canEdit) {
-      for (const t of SYNCED_TABLES) pushed += await pushTable(t, session.teamId);
+      for (const t of SYNCED_TABLES) pushed += await optional(t, () => pushTable(t, session.teamId), 0);
       pushed += await pushVersions(session.teamId);
     } else {
       // Members cannot change team data; drop any stray local edits so they don't block pulls.
@@ -247,7 +265,7 @@ async function doSync(): Promise<SyncResult> {
     }
     const pulled: SyncResult['pulled'] = {};
     for (const t of SYNCED_TABLES) {
-      const n = await pullTable(t, session.teamId);
+      const n = await optional(t, () => pullTable(t, session.teamId), 0);
       if (n) pulled[t] = n;
     }
     const result: SyncResult = { status: 'ok', pulled, pushed, at };

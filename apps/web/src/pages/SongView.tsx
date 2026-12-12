@@ -112,6 +112,7 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
   const [noteFor, setNoteFor] = useState<Section | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const zoomCtl = useSongLayout(song.id, prefs);
+  const hasHarmony = useLiveQuery(async () => (await db.harmonies.where('songId').equals(song.id).toArray()).some((h) => !h.deletedAt), [song.id]) ?? false;
   const [shown, setShown] = useState({ zoom: 1, cols: 1 });
   const onShown = useCallback((zoom: number, cols: number) => setShown((s) => (s.zoom === zoom && s.cols === cols ? s : { zoom, cols })), []);
   // Pinch to zoom (phones and trackpads that send touch).
@@ -246,6 +247,7 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
               {capo > 0 && <span className="key-pill alt">Capo {capo} · {keys.shapeKey} shapes</span>}
               {song.bpm ? <span>{song.bpm} bpm</span> : null}
               {song.timeSignature ? <span>{song.timeSignature}</span> : null}
+              {hasHarmony && <Link className="key-pill harmony-pill" to={`/song/${song.id}/harmony`} title="Practise your harmony part">🎶 Harmony</Link>}
             </div>
           </div>
           <button className="btn ghost" onClick={() => setToolsOpen((t) => !t)} aria-label="Tools">⚙︎</button>
@@ -294,6 +296,7 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
               <button className="btn" onClick={() => setMetro((m) => !m)}>Metronome</button>
               <button className="btn" onClick={fullscreen}>Full screen</button>
               <Link className="btn" to={`/print?song=${song.id}&key=${encodeURIComponent(viewKey)}`}>🖨 Print / PDF</Link>
+              {(hasHarmony || canEdit) && <Link className="btn" to={`/song/${song.id}/harmony`}>🎶 {hasHarmony ? 'Harmony parts' : 'Make harmony parts'}</Link>}
               <button className={`btn ${noteMode ? 'primary' : ''}`} onClick={() => setNoteMode((m) => !m)}>📝 {noteMode ? 'Done with notes' : 'Notes'}</button>
               {canEdit && <Link className="btn" to={`/song/${song.id}/edit`}>Edit</Link>}
             </div>

@@ -8,3 +8,4 @@ export * from './diagrams';
 export * from './render';
 export * from './live';
 export * from './imports';
+export * from './harmony';

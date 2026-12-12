@@ -1,6 +1,6 @@
 // Local data operations. Every write marks the row dirty so sync can push it.
 import {
-  blankSong, newId, parseChordPro, type Arrangement, type Folder, type Setlist, type SetlistItem, type Song,
+  blankSong, newId, parseChordPro, type Arrangement, type Folder, type Harmony, type Setlist, type SetlistItem, type Song,
   type SbpImportResult,
 } from '@azworship/core';
 import { db } from './db';
@@ -64,6 +64,18 @@ export async function saveArrangement(a: Arrangement): Promise<void> {
     }
     await db.arrangements.put({ ...a, updatedAt: nowIso(), dirty: 1 });
   });
+  requestSync();
+}
+
+export async function saveHarmony(h: Harmony): Promise<Harmony> {
+  const next = { ...h, updatedAt: nowIso(), dirty: 1 as const };
+  await db.harmonies.put(next);
+  requestSync();
+  return next;
+}
+
+export async function deleteHarmony(id: string): Promise<void> {
+  await db.harmonies.update(id, { deletedAt: nowIso(), updatedAt: nowIso(), dirty: 1 });
   requestSync();
 }
 

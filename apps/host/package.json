@@ -1,7 +1,7 @@
 {
   "name": "@azworship/host",
   "private": true,
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "AZWorship Host: Live Mode server for the Music Director's Mac",
   "main": "dist/main.cjs",
   "scripts": {

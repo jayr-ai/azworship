@@ -2,15 +2,38 @@
   "appId": "app.azworship.host",
   "productName": "AZWorship Host",
   "electronVersion": "45.7.0",
-  "directories": { "output": "release", "buildResources": "build" },
-  "files": ["dist/main.cjs", "package.json"],
-  "extraResources": [{ "from": "../web/dist-host", "to": "web" }],
+  "directories": {
+    "output": "release",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/main.cjs",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "../web/dist-host",
+      "to": "web"
+    }
+  ],
   "npmRebuild": false,
   "mac": {
-    "target": [{ "target": "dmg", "arch": ["arm64"] }],
+    "target": [
+      {
+        "target": "dmg",
+        "arch": [
+          "arm64"
+        ]
+      }
+    ],
     "identity": null,
     "category": "public.app-category.music",
-    "icon": "../web/public/icon-512.png"
+    "icon": "../web/public/icon-512.png",
+    "extendInfo": {
+      "NSMicrophoneUsageDescription": "AZWorship uses the microphone to record a melody and to check your pitch while you practise harmony."
+    }
   },
-  "dmg": { "title": "AZWorship Host" }
+  "dmg": {
+    "title": "AZWorship Host"
+  }
 }

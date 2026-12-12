@@ -102,3 +102,22 @@ err = null; try { await as(M3, true, () => q(`insert into push_subscriptions (te
 ok(!!err, 'cannot subscribe as someone else');
 await db.exec(readFileSync(new URL('../migrations/002_roster_push.sql', import.meta.url), 'utf8'));
 ok(true, '002 runs twice without error');
+
+// ---------- 003: harmonies ----------
+await db.exec(readFileSync(new URL('../migrations/003_harmonies.sql', import.meta.url), 'utf8'));
+await db.exec(`grant all on all tables in schema public to authenticated;`);
+const harm = 'dddddddd-0000-0000-0000-000000000001';
+await as(U.dir, false, () => q(`insert into harmonies (id, team_id, song_id, key, parts) values ($1,$2,$3,'D','[{"id":"m","role":"melody","name":"Melody","notes":[{"t":0,"d":1,"m":62}]}]')`, [harm, team, song]));
+ok((await q('select updated_by from harmonies')).rows[0].updated_by === U.dir, 'harmony trigger sets updated_by');
+ok((await as(M2, true, () => q('select * from harmonies'))).rows.length === 1, 'member can read harmony parts (to practise)');
+await as(M2, true, () => q(`update harmonies set key='E'`));
+ok((await q('select key from harmonies')).rows[0].key === 'D', 'member cannot change harmony parts');
+err = null; try { await as(M2, true, () => q(`insert into harmonies (id, team_id, song_id) values (gen_random_uuid(), $1, $2)`, [team, song])); } catch (e) { err = e.message; }
+ok(!!err, 'member cannot add harmony parts');
+await as(U.mem, true, () => q(`update harmonies set style='satb'`));
+ok((await q('select style from harmonies')).rows[0].style === 'satb', 'editor can change harmony parts');
+ok((await as(U.out, false, () => q('select * from harmonies'))).rows.length === 0, 'outsider cannot read harmony parts');
+await as(U.dir, false, () => q('delete from songs where id=$1', [song]));
+ok((await q('select count(*)::int as n from harmonies')).rows[0].n === 0, 'deleting a song removes its harmony parts');
+await db.exec(readFileSync(new URL('../migrations/003_harmonies.sql', import.meta.url), 'utf8'));
+ok(true, '003 runs twice without error');

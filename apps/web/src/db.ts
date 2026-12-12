@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { Arrangement, Folder, Setlist, SetlistItem, Song, SongVersion } from '@azworship/core';
+import type { Arrangement, Folder, Harmony, Setlist, SetlistItem, Song, SongVersion } from '@azworship/core';
 
 export interface PrefRow {
   key: string;
@@ -26,6 +26,7 @@ export class AZDB extends Dexie {
   /** Device-only settings. Never synced. */
   prefs!: Table<PrefRow, string>;
   padSamples!: Table<PadSample, string>;
+  harmonies!: Table<Harmony, string>;
 
   constructor() {
     super('azworship');
@@ -39,10 +40,13 @@ export class AZDB extends Dexie {
       prefs: 'key',
     });
     this.version(2).stores({ padSamples: 'id' });
+    this.version(3).stores({ harmonies: 'id, songId, updatedAt, dirty' });
   }
 }
 
 export const db = new AZDB();
 
-export const SYNCED_TABLES = ['folders', 'songs', 'arrangements', 'setlists', 'setlistItems'] as const;
+export const SYNCED_TABLES = ['folders', 'songs', 'arrangements', 'setlists', 'setlistItems', 'harmonies'] as const;
+/** Tables added after launch: until their SQL migration has been run, sync skips them quietly. */
+export const OPTIONAL_TABLES = new Set<string>(['harmonies']);
 export type SyncedTable = (typeof SYNCED_TABLES)[number];

@@ -174,6 +174,18 @@ How it is used:
   notification either way.
 - Free tier: notifications are sent by the Edge Function (500,000 free calls a month); no other services.
 
+## Harmony parts for backup vocals
+
+Open a song, then **🎶 Harmony** (or ⚙ → Make harmony parts).
+
+1. **Melody in:** the lead singer sings the melody once into the app (best: quiet room, optional click + count-in, tap Verse / Chorus as each part starts), or import a MIDI file.
+2. **Harmony out:** the app writes parts that fit the song's chords: worship style (high + low harmony) or SATB (alto, tenor, bass). Fix any note on the note grid (tap a note: ▲▼ pitch, ◀▶ timing, ⇤⇥ length), export a MIDI file.
+3. **Practise:** each singer picks their part. Mix steps: 1 Learn (your part loud), 2 Blend, 3 On your own (your part off). Speed 50-100% without changing the key, loop a section, piano or choir "ooh" sound, and **Check my pitch** (green dots = on your note; headphones recommended).
+
+Parts follow the song's current key. Directors and editors make parts; everyone can practise.
+
+**One-time setup to share parts with the team:** Supabase → SQL Editor → paste `supabase/migrations/003_harmonies.sql` → Run. Until then parts stay on the device that made them.
+
 ## Hosting (GitHub Pages)
 
 `.github/workflows/deploy.yml` tests, builds and deploys on every push to `main`.

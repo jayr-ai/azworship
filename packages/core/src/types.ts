@@ -1,4 +1,5 @@
 import type { ArrangementItem } from './arrangement';
+import type { HarmonyStyle, HMarker, HPart } from './harmony';
 
 /** Fields every synced record has. Timestamps are UTC ISO strings set by the server. */
 export interface SyncFields {
@@ -31,6 +32,18 @@ export interface Song extends SyncFields {
   /** e.g. "sbp:<SyncId>" so re-imports can match. */
   sourceRef: string | null;
   importRaw: unknown | null;
+}
+
+/** Vocal parts for a song: the melody plus harmony parts, in `key` (synced to the team). */
+export interface Harmony extends SyncFields {
+  songId: string;
+  name: string;
+  /** Key the notes are in (the song's play key when made). */
+  key: string;
+  bpm: number | null;
+  style: HarmonyStyle;
+  parts: HPart[];
+  markers: HMarker[];
 }
 
 export interface Arrangement extends SyncFields {
