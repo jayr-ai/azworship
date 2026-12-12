@@ -1,10 +1,10 @@
 // Music Director's Live console. Runs inside AZWorship Host (Electron) at http://localhost:7777/#/host.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import QRCode from 'qrcode';
 import {
-  ALL_KEYS, ALL_MINOR_KEYS, DEFAULT_CUES, parseChordPro, resolveArrangement, transposeKey,
+  ALL_KEYS, ALL_MINOR_KEYS, cueJumpTarget, DEFAULT_CUES, parseChordPro, resolveArrangement, transposeKey,
   type CueTone, type LiveSong, type Song,
 } from '@azworship/core';
 import { db } from '../db';
@@ -14,7 +14,7 @@ import { useLive } from '../live/useLive';
 import { BeatDots, LiveBeat } from '../live/LiveBeat';
 import { itemLabel, setlistToLive, toLiveSong } from '../live/liveSong';
 import { createTapTempo } from '../metronome';
-import { formatServiceDate } from '../repo';
+import { formatServiceDate, localDate } from '../repo';
 import { FollowSong, useShownCue } from './LiveFollow';
 import { PadControls } from '../components/PadControls';
 import { pads, usePad } from '../pads';
@@ -59,6 +59,22 @@ function liveBlocks(song: LiveSong | null) {
   return parsed.sections.map((s) => ({ label: s.short || s.label, full: s.label, repeat: 1 }));
 }
 
+function JumpCountdown({ label, at, onNow, onCancel }: { label: string; at: number; onNow: () => void; onCancel: () => void }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const iv = setInterval(() => tick((n) => n + 1), 200);
+    return () => clearInterval(iv);
+  }, []);
+  const left = Math.max(0, Math.ceil((at - Date.now()) / 1000));
+  return (
+    <span className="lv-cue-on tone-go lv-jumping" role="status">
+      → <strong>{label}</strong> in {left}s
+      <button className="lv-now" onClick={onNow}>Now</button>
+      <button className="lv-x" onClick={onCancel} aria-label="Cancel the jump" title="Cancel the jump (stay here)">✕</button>
+    </span>
+  );
+}
+
 export function HostConsolePage() {
   const { info, error, reload } = useHostInfo();
   if (error) {
@@ -84,7 +100,8 @@ function HostConsole({ info }: { info: HostInfo }) {
   const addr = info.addresses[addrIdx] ?? null;
   const joinUrl = addr ? `${addr.url}/live?s=${session}` : '';
   const [modal, setModal] = useState<'qr' | 'net' | 'stage' | 'projector' | 'people' | 'keys' | null>(null);
-  const [tab, setTab] = useState<'songs' | 'sets'>('songs');
+  const tab = useLocal<'songs' | 'sets'>('hostLibTab', 'songs');
+  const setTab = (t: 'songs' | 'sets') => void setLocal('hostLibTab', t);
   const [q, setQ] = useState('');
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
@@ -120,7 +137,18 @@ function HostConsole({ info }: { info: HostInfo }) {
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [songs, q]);
 
-  const sortedSets = useMemo(() => setlists.slice().sort((a, b) => (b.serviceDate ?? '').localeCompare(a.serviceDate ?? '')), [setlists]);
+  // Upcoming services first (soonest at the top), then past ones (most recent first).
+  const today = localDate(new Date());
+  const sortedSets = useMemo(() => {
+    const up = setlists.filter((s) => (s.serviceDate ?? '') >= today).sort((a, b) => (a.serviceDate ?? '').localeCompare(b.serviceDate ?? ''));
+    const past = setlists.filter((s) => (s.serviceDate ?? '') < today).sort((a, b) => (b.serviceDate ?? '').localeCompare(a.serviceDate ?? ''));
+    return { up, past };
+  }, [setlists, today]);
+  const setCounts = useLiveQuery(async () => {
+    const m = new Map<string, number>();
+    await db.setlistItems.filter((i) => !i.deletedAt).each((i) => m.set(i.setlistId, (m.get(i.setlistId) ?? 0) + 1));
+    return m;
+  }, []);
 
   const pickPreview = (s: Song, key?: string | null, arr?: string) => {
     setChart('preview');
@@ -146,12 +174,58 @@ function HostConsole({ info }: { info: HostInfo }) {
   const sendSetlist = async (id: string, index: number | null = 0) => {
     if (!conn) return;
     const s = await setlistToLive(id);
-    conn.command({ type: 'setlist', name: s.name, items: s.items, index });
+    setOpenSet(id);
+    if (!s.items.length) return; // nothing to load: the open (empty) setlist says so
+    conn.command({ type: 'setlist', id, name: s.name, items: s.items, index });
+    setOpenSet(id);
+    setChart('live');
   };
+
+  // Opened from a setlist's "Load in Live" button (Edit library -> Sets).
+  const [params, setParams] = useSearchParams();
+  const loadId = params.get('load');
+  useEffect(() => {
+    if (!loadId || !conn || !snap) return;
+    setParams({}, { replace: true });
+    setTab('sets');
+    void sendSetlist(loadId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadId, conn, !!snap]);
 
   const blocks = useMemo(() => liveBlocks(live?.song ?? null), [live?.song]);
   const cmd = conn ? conn.command.bind(conn) : () => {};
-  const cue = (text: string, tone: CueTone = 'go') => cmd({ type: 'cue', text, tone });
+  // Cues like REPEAT CHORUS / GO TO BRIDGE / ENDING also move the section, after a short wait
+  // so the team can finish the line they are on.
+  const jumpDelay = useLocal<number>('hostCueJumpDelay', 3); // seconds; -1 = off
+  const [pendingJump, setPendingJump] = useState<{ target: number; label: string; at: number } | null>(null);
+  const jumpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelJump = () => {
+    if (jumpTimer.current) clearTimeout(jumpTimer.current);
+    jumpTimer.current = null;
+    setPendingJump(null);
+  };
+  const goSection = (section: number | null) => {
+    cancelJump();
+    cmd({ type: 'section', section });
+  };
+  const cue = (text: string, tone: CueTone = 'go') => {
+    cmd({ type: 'cue', text, tone });
+    cancelJump();
+    if (jumpDelay < 0) return;
+    const target = cueJumpTarget(text, blocks.map((b) => b.full), live?.section ?? null);
+    if (target == null || target === live?.section) return;
+    if (jumpDelay === 0) return void cmd({ type: 'section', section: target });
+    setPendingJump({ target, label: blocks[target].full, at: Date.now() + jumpDelay * 1000 });
+    jumpTimer.current = setTimeout(() => {
+      jumpTimer.current = null;
+      setPendingJump(null);
+      cmd({ type: 'section', section: target });
+    }, jumpDelay * 1000);
+  };
+  // A new song cancels a waiting jump.
+  const liveSongId = live?.song?.id ?? null;
+  useEffect(() => cancelJump(), [liveSongId]);
+  useEffect(() => () => { if (jumpTimer.current) clearTimeout(jumpTimer.current); }, []);
   const serverNow = () => conn?.serverNow() ?? Date.now();
   const [shownCue, setShownCue] = useShownCue(live?.cue, serverNow);
   const cueOn = live?.cue && shownCue === live.cue.id ? live.cue : null;
@@ -160,7 +234,7 @@ function HostConsole({ info }: { info: HostInfo }) {
     if (!blocks.length) return;
     const cur = live?.section ?? -1;
     const next = Math.max(0, Math.min(blocks.length - 1, cur + d));
-    cmd({ type: 'section', section: next });
+    goSection(next);
   };
   const moveSong = (d: number) => {
     if (!live?.setlist) return;
@@ -170,8 +244,8 @@ function HostConsole({ info }: { info: HostInfo }) {
   };
 
   // Keyboard + Bluetooth pedals drive the live session.
-  const handlers = useRef({ deploy, moveBlock, moveSong, cue, cmd, live, prefs });
-  handlers.current = { deploy, moveBlock, moveSong, cue, cmd, live, prefs };
+  const handlers = useRef({ deploy, moveBlock, moveSong, cue, cmd, live, prefs, cancelJump });
+  handlers.current = { deploy, moveBlock, moveSong, cue, cmd, live, prefs, cancelJump };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -185,7 +259,7 @@ function HostConsole({ info }: { info: HostInfo }) {
       else if (p.prev.includes(e.key)) h.moveBlock(-1);
       else if (p.nextSong.includes(e.key)) h.moveSong(1);
       else if (p.prevSong.includes(e.key)) h.moveSong(-1);
-      else if (e.key === 'Escape') h.cmd({ type: 'cue', text: null });
+      else if (e.key === 'Escape') { h.cancelJump(); h.cmd({ type: 'cue', text: null }); }
       else if (e.key === 'b' || e.key === 'B') h.cmd({ type: 'blank', blank: !h.live?.blank });
       else if (e.key === 'm' || e.key === 'M') h.live && h.cmd({ type: 'metro', running: !h.live.metro.running });
       else if (e.key === 'p' || e.key === 'P') {
@@ -231,49 +305,90 @@ function HostConsole({ info }: { info: HostInfo }) {
       <div className="host-grid">
         {/* Library */}
         <section className="host-col host-lib">
-          <div className="tabs">
-            <button className={tab === 'songs' ? 'on' : ''} onClick={() => setTab('songs')}>Songs</button>
-            <button className={tab === 'sets' ? 'on' : ''} onClick={() => setTab('sets')}>Setlists</button>
+          <div className="lib-head">
+            <div className="seg-switch" role="tablist" aria-label="Library">
+              <button role="tab" aria-selected={tab === 'songs'} className={tab === 'songs' ? 'on' : ''} onClick={() => setTab('songs')}>♪ Songs <span className="count">{songs.length}</span></button>
+              <button role="tab" aria-selected={tab === 'sets'} className={tab === 'sets' ? 'on' : ''} onClick={() => setTab('sets')}>☰ Setlists <span className="count">{setlists.length}</span></button>
+            </div>
+            {tab === 'songs' && <input type="search" placeholder={`Search ${songs.length} songs, lyrics…`} value={q} onChange={(e) => setQ(e.target.value)} />}
+            {tab === 'sets' && openSet && (
+              <div className="set-open-head">
+                <button className="btn small ghost" onClick={() => setOpenSet(null)}>‹ All</button>
+                <strong className="grow ellipsis">{setlists.find((s) => s.id === openSet)?.name}</strong>
+              </div>
+            )}
           </div>
           {tab === 'songs' ? (
-            <>
-              <input type="search" placeholder={`Search ${songs.length} songs…`} value={q} onChange={(e) => setQ(e.target.value)} />
-              <div className="host-list">
-                {filtered.map((s) => (
-                  <button key={s.id} className={`host-row ${s.id === previewId ? 'on' : ''} ${s.id === live?.song?.id ? 'is-live' : ''}`} onClick={() => pickPreview(s)}>
-                    <span>{s.title}<span className="muted small"> {s.artist}</span></span>
-                    <span className="row-meta">{s.bpm ? <span className="bpm-tag">{s.bpm} BPM</span> : null}<span className="pill">{s.playKey ?? s.key}</span></span>
-                  </button>
-                ))}
-                {!filtered.length && <p className="muted small">No songs. Use “Edit library” to import or add songs.</p>}
-              </div>
-            </>
+            <div className="host-list">
+              {filtered.map((s) => (
+                <button key={s.id} className={`host-row ${s.id === previewId ? 'on' : ''} ${s.id === live?.song?.id ? 'is-live' : ''}`} onClick={() => pickPreview(s)}>
+                  <span className="row-title">{s.title}<span className="muted small"> {s.artist}</span></span>
+                  <span className="row-meta">{s.bpm ? <span className="bpm-tag">{s.bpm} BPM</span> : null}<span className="pill">{s.playKey ?? s.key}</span></span>
+                </button>
+              ))}
+              {!filtered.length && <p className="muted small">No songs. Use “Edit library” to import or add songs.</p>}
+            </div>
           ) : openSet ? (
             <>
-              <button className="btn small ghost" onClick={() => setOpenSet(null)}>‹ All setlists</button>
-              <h3>{setlists.find((s) => s.id === openSet)?.name}</h3>
-              <button className="btn primary" onClick={() => sendSetlist(openSet)}>Send setlist live ▶</button>
-              <div className="host-list">
-                {setItems.filter((i) => !i.deletedAt).sort((a, b) => a.position - b.position).map((it) => {
+              {(() => {
+                const isLive = live?.setlist?.id === openSet;
+                const set = setlists.find((x) => x.id === openSet);
+                return (
+                  <div className="set-load">
+                    <span className="muted small">{formatServiceDate(set?.serviceDate ?? null)}{set ? (set.published ? ' · Published' : ' · Draft') : ''}</span>
+                    {!setItems.some((i) => !i.deletedAt) ? (
+                      <span className="muted small">No songs in this setlist yet.</span>
+                    ) : isLive ? (
+                      <span className="pill live-pill">● Live now</span>
+                    ) : (
+                      <button className="btn primary" onClick={() => void sendSetlist(openSet)}>▶ Load setlist live</button>
+                    )}
+                  </div>
+                );
+              })()}
+              <ol className="host-list set-order">
+                {setItems.filter((i) => !i.deletedAt).sort((a, b) => a.position - b.position).map((it, i) => {
                   const s = songs.find((x) => x.id === it.songId);
+                  const isLiveSet = live?.setlist?.id === openSet;
+                  const isNow = isLiveSet && live?.index === i;
                   return (
-                    <button key={it.id} className={`host-row ${s && s.id === previewId ? 'on' : ''}`} onClick={() => s && pickPreview(s, it.keyOverride ?? s.playKey ?? s.key, it.arrangementId ?? 'default')}>
-                      <span>{s ? s.title : <em>{it.text || 'Text item'}</em>}</span>
-                      {s && <span className="row-meta">{s.bpm ? <span className="bpm-tag">{s.bpm} BPM</span> : null}<span className="pill">{it.keyOverride ?? s.playKey ?? s.key}</span></span>}
-                    </button>
+                    <li key={it.id}>
+                      <button className={`host-row ${s && s.id === previewId ? 'on' : ''} ${isNow ? 'is-live' : ''}`}
+                        onClick={() => (isLiveSet ? cmd({ type: 'goto', index: i }) : s && pickPreview(s, it.keyOverride ?? s.playKey ?? s.key, it.arrangementId ?? 'default'))}
+                        title={isLiveSet ? 'Go to this song now' : 'Preview'}>
+                        <span className="row-title"><span className="num">{i + 1}</span>{s ? s.title : <em>{it.text || 'Text item'}</em>}</span>
+                        {s && <span className="row-meta">{s.bpm ? <span className="bpm-tag">{s.bpm} BPM</span> : null}<span className="pill">{it.keyOverride ?? s.playKey ?? s.key}</span></span>}
+                      </button>
+                    </li>
                   );
                 })}
-              </div>
+              </ol>
+              {live?.setlist?.id === openSet && <p className="muted small">Click a song to send the team to it. ← → also move through the setlist.</p>}
             </>
           ) : (
             <div className="host-list">
-              {sortedSets.map((s) => (
-                <button key={s.id} className="host-row" onClick={() => setOpenSet(s.id)}>
-                  <span>{s.name}<span className="muted small"> {formatServiceDate(s.serviceDate)}</span></span>
-                  <span>›</span>
-                </button>
-              ))}
-              {!sortedSets.length && <p className="muted small">No setlists yet.</p>}
+              {[['Upcoming', sortedSets.up], ['Past', sortedSets.past]].map(([label, list]) =>
+                (list as typeof setlists).length ? (
+                  <div key={label as string} className="set-group">
+                    <div className="lv-label">{label as string}</div>
+                    {(list as typeof setlists).map((s) => (
+                      <div key={s.id} className={`set-row ${live?.setlist?.id === s.id ? 'is-live' : ''}`}>
+                        <button className="set-row-main" onClick={() => setOpenSet(s.id)}>
+                          <span className="row-title">{s.name}</span>
+                          <span className="muted small">{formatServiceDate(s.serviceDate)} · {setCounts?.get(s.id) ?? 0} songs</span>
+                        </button>
+                        <span className={`pill ${s.published ? 'ok' : ''}`}>{s.published ? 'Published' : 'Draft'}</span>
+                        {live?.setlist?.id === s.id ? (
+                          <span className="pill live-pill" title="This setlist is live">● Live</span>
+                        ) : (
+                          <button className="btn small primary set-go" disabled={!setCounts?.get(s.id)} onClick={() => void sendSetlist(s.id)} title={setCounts?.get(s.id) ? 'Load the whole setlist live, in order' : 'This setlist has no songs yet'}>▶ Load</button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : null,
+              )}
+              {!setlists.length && <p className="muted small">No setlists yet. Make one in the library (Edit library → Sets), then it appears here.</p>}
             </div>
           )}
         </section>
@@ -355,7 +470,7 @@ function HostConsole({ info }: { info: HostInfo }) {
               <div className="lv-label">Sections <span className="muted">{live?.song?.arrangementName ?? 'As written'} · ↑↓</span></div>
               <div className="host-blocks">
                 {blocks.map((b, i) => (
-                  <button key={i} className={`blk ${live?.section === i ? 'on' : ''}`} onClick={() => cmd({ type: 'section', section: live?.section === i ? null : i })} title={b.full}>
+                  <button key={i} className={`blk ${live?.section === i ? 'on' : ''} ${pendingJump?.target === i ? 'pending' : ''}`} onClick={() => goSection(live?.section === i ? null : i)} title={b.full}>
                     {b.label}{b.repeat > 1 ? <small>×{b.repeat}</small> : null}
                   </button>
                 ))}
@@ -366,10 +481,17 @@ function HostConsole({ info }: { info: HostInfo }) {
           <div className="lv-block lv-cues">
             <div className="lv-label">
               Cues <span className="muted">1-8 · Esc clears</span>
-              {cueOn && (
+              <select className="lv-jumpdelay" value={jumpDelay} onChange={(e) => void setLocal('hostCueJumpDelay', Number(e.target.value))}
+                title="REPEAT CHORUS, GO TO BRIDGE and ENDING also move the section after this wait" aria-label="Cue jump wait">
+                <option value={-1}>Auto-jump off</option>
+                <option value={0}>Jump at once</option>
+                {[2, 3, 4, 5, 6, 8].map((n) => <option key={n} value={n}>Jump after {n}s</option>)}
+              </select>
+              {pendingJump && <JumpCountdown label={pendingJump.label} at={pendingJump.at} onNow={() => goSection(pendingJump.target)} onCancel={cancelJump} />}
+              {!pendingJump && cueOn && (
                 <span className={`lv-cue-on tone-${cueOn.tone}`}>
                   📣 On phones: <strong>{cueOn.text}</strong>
-                  <button className="lv-x" onClick={() => { cmd({ type: 'cue', text: null }); setShownCue(null); }} aria-label="Clear cue">✕</button>
+                  <button className="lv-x" onClick={() => { cancelJump(); cmd({ type: 'cue', text: null }); setShownCue(null); }} aria-label="Clear cue">✕</button>
                 </span>
               )}
             </div>

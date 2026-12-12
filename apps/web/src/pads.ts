@@ -1,9 +1,11 @@
-// Ambient worship pads, synthesised in the browser (no audio files: works offline, costs nothing).
-// One shared engine, so a pad keeps sounding while you move between songs; changing key crossfades.
+// Ambient worship pads: synthesised in the browser (Warm / Airy / Bright), or the user's own
+// recordings ("My pads", stored on the device). One shared engine, so a pad keeps sounding while
+// you move between songs; changing key crossfades.
 import { useEffect, useState } from 'react';
-import { parseKey } from '@azworship/core';
+import { ALL_KEYS, parseKey } from '@azworship/core';
+import { db } from './db';
 
-export type PadTone = 'warm' | 'airy' | 'bright';
+export type PadTone = 'warm' | 'airy' | 'bright' | 'mine';
 
 export interface PadState {
   playing: boolean;
@@ -11,9 +13,11 @@ export interface PadState {
   key: string | null;
   volume: number;
   tone: PadTone;
+  /** Why "My pads" fell back to the built-in sound, if it did. */
+  error?: string;
 }
 
-const TONES: Record<PadTone, { cutoff: number; intervals: (minor: boolean) => number[] }> = {
+const TONES: Record<Exclude<PadTone, 'mine'>, { cutoff: number; intervals: (minor: boolean) => number[] }> = {
   // Semitones above the root. Root + fifth + octave fit every chord of the key; the third adds warmth.
   warm: { cutoff: 900, intervals: (minor) => [-12, 0, 7, 12, minor ? 15 : 16] },
   airy: { cutoff: 1500, intervals: () => [-12, 0, 7, 12, 14, 19] },
@@ -26,7 +30,24 @@ const FADE_OUT = 4;
 
 interface Voice {
   gain: GainNode;
-  oscs: OscillatorNode[];
+  oscs: AudioScheduledSourceNode[];
+}
+
+/** Which pad file plays a key, and how far to shift it: minor keys use the relative major's pad. */
+export function sampleFor(key: string, have: string[]): { id: string; semitones: number } | null {
+  const k = parseKey(key);
+  if (!k || !have.length) return null;
+  const pc = k.minor ? (k.pc + 3) % 12 : k.pc;
+  let best: { id: string; semitones: number } | null = null;
+  for (const id of have) {
+    const spc = ALL_KEYS.indexOf(id);
+    if (spc < 0) continue;
+    let d = pc - spc;
+    if (d > 6) d -= 12;
+    if (d < -6) d += 12;
+    if (!best || Math.abs(d) < Math.abs(best.semitones)) best = { id, semitones: d };
+  }
+  return best;
 }
 
 class PadEngine {
@@ -36,6 +57,9 @@ class PadEngine {
   private master: GainNode | null = null;
   private filter: BiquadFilterNode | null = null;
   private voice: Voice | null = null;
+  private buffers = new Map<string, AudioBuffer>();
+  /** Bumped on every play/stop, so a slow file load cannot start a pad that was already replaced. */
+  private gen = 0;
 
   subscribe(fn: (s: PadState) => void): () => void {
     this.listeners.add(fn);
@@ -57,7 +81,7 @@ class PadEngine {
     master.gain.value = this.state.volume;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = TONES[this.state.tone].cutoff;
+    filter.frequency.value = TONES[this.state.tone === 'mine' ? 'warm' : this.state.tone].cutoff;
     filter.Q.value = 0.7;
     // Slow movement in the brightness, so the pad breathes.
     const lfo = ctx.createOscillator();
@@ -90,7 +114,7 @@ class PadEngine {
     gain.gain.value = 0;
     gain.connect(this.filter!);
     const oscs: OscillatorNode[] = [];
-    const notes = TONES[this.state.tone].intervals(k.minor);
+    const notes = TONES[this.state.tone === 'mine' ? 'warm' : this.state.tone].intervals(k.minor);
     notes.forEach((iv, n) => {
       const freq = 440 * Math.pow(2, (rootMidi + iv - 69) / 12);
       const level = (iv < 0 ? 1 : iv > 12 ? 0.65 : 0.9) / notes.length;
@@ -120,22 +144,72 @@ class PadEngine {
     if (stopAfter) setTimeout(() => v.oscs.forEach((o) => { try { o.stop(); } catch { /* already stopped */ } }), secs * 1000 + 200);
   }
 
+  /** A looping voice from the user's own pad file, pitch-shifted if needed. */
+  private async makeSampleVoice(key: string): Promise<Voice | null> {
+    const ctx = this.ctx!;
+    const have = (await db.padSamples.toCollection().primaryKeys()) as string[];
+    const pick = sampleFor(key, have);
+    if (!pick) return null;
+    let buf = this.buffers.get(pick.id);
+    if (!buf) {
+      const row = await db.padSamples.get(pick.id);
+      if (!row) return null;
+      buf = await ctx.decodeAudioData(await row.blob.arrayBuffer());
+      this.buffers.set(pick.id, buf);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.playbackRate.value = Math.pow(2, pick.semitones / 12);
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(gain).connect(this.master!); // recordings already have their own tone and reverb
+    // Start at a random point so a repeated key does not always begin the same way.
+    src.start(0, buf.duration > 20 ? Math.random() * (buf.duration / 2) : 0);
+    return { gain, oscs: [src] };
+  }
+
+  /** Forget decoded files (after the user adds or removes one). */
+  samplesChanged() {
+    this.buffers.clear();
+    if (this.state.playing && this.state.tone === 'mine' && this.state.key) {
+      const key = this.state.key;
+      this.state = { ...this.state, key: null };
+      void this.play(key);
+    }
+  }
+
   /** Start (or move to) a key. Must be called from a tap the first time (browser audio rule). */
-  play(key: string) {
+  async play(key: string) {
     if (!parseKey(key)) return;
     const ctx = this.setup();
     void ctx.resume();
     if (this.state.playing && this.state.key === key && this.voice) return;
-    const next = this.makeVoice(key);
+    const gen = ++this.gen;
+    this.set({ playing: true, key, error: undefined });
+    let next: Voice | null = null;
+    if (this.state.tone === 'mine') {
+      try {
+        next = await this.makeSampleVoice(key);
+      } catch {
+        next = null;
+      }
+      if (gen !== this.gen) {
+        next?.oscs.forEach((o) => { try { o.stop(); } catch { /* not started */ } });
+        return;
+      }
+      if (!next) this.set({ error: 'No pad file could be played. Add pads in Settings → Pads, or pick another sound.' });
+    }
+    if (!next) next = this.makeVoice(key);
     if (!next) return;
     const old = this.voice;
     this.voice = next;
     this.fade(next, 1, old ? CROSSFADE : FADE_IN);
     if (old) this.fade(old, 0, CROSSFADE, true);
-    this.set({ playing: true, key });
   }
 
   stop(secs = FADE_OUT) {
+    this.gen++;
     if (this.voice) this.fade(this.voice, 0, secs, true);
     this.voice = null;
     this.set({ playing: false });
@@ -150,12 +224,12 @@ class PadEngine {
   setTone(tone: PadTone) {
     if (tone === this.state.tone) return;
     this.set({ tone });
-    if (this.filter && this.ctx) this.filter.frequency.setTargetAtTime(TONES[tone].cutoff, this.ctx.currentTime, 0.5);
+    if (this.filter && this.ctx && tone !== 'mine') this.filter.frequency.setTargetAtTime(TONES[tone].cutoff, this.ctx.currentTime, 0.5);
     // Rebuild the voicing with a crossfade.
     if (this.state.playing && this.state.key) {
       const key = this.state.key;
       this.state = { ...this.state, key: null };
-      this.play(key);
+      void this.play(key);
     }
   }
 }

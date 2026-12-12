@@ -15,6 +15,16 @@ export interface ThemeColors {
   highlight: string;
 }
 
+/** Song screen zoom (1 = the Text size setting), columns (0 = automatic) and Fit-to-screen. */
+export interface SongLayout {
+  zoom: number;
+  cols: number;
+  fit: boolean;
+  /** Last size Fit chose, so the song opens at it before re-measuring. */
+  fitZoom?: number;
+  fitCols?: number;
+}
+
 export interface Prefs {
   theme: ThemeId;
   custom: ThemeColors;
@@ -39,6 +49,8 @@ export interface Prefs {
   loopsBySong?: Record<string, { name: string; a: number; b: number }[]>;
   /** Practice link a member added for themselves when the song has none: songId -> URL. */
   refBySong?: Record<string, string>;
+  /** How each song was last laid out on this device: songId -> zoom / columns / fit. */
+  layoutBySong?: Record<string, SongLayout>;
   metronome: {
     flash: 'full' | 'border' | 'off';
     accentColor: string;

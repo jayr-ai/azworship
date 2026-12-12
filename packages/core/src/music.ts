@@ -182,3 +182,22 @@ export function chordIntervals(suffix: string): number[] {
 export function sbpKeyToPc(k: number): number {
   return mod12(k + 9);
 }
+
+/**
+ * The pad key a sample file is for, read from its name ("Warm Pad - C#.wav" -> "Db",
+ * "Am Pad.mp3" -> "C": a minor pad has the notes of its relative major). Null if unclear.
+ */
+export function padKeyFromFilename(filename: string): string | null {
+  const base = filename.replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ');
+  const re = /(?:^|[^A-Za-z0-9])([A-G])(#|b|♯|♭|[\s-]?sharp|[\s-]?flat)?\s?(m(?!aj)|min(?:or)?|maj(?:or)?)?(?=$|[^A-Za-z0-9])/g;
+  let found: RegExpExecArray | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(base))) found = m; // the last key-looking token wins ("Pad 2 - F#")
+  if (!found) return null;
+  const acc = (found[2] ?? '').replace(/[\s-]?sharp/i, '#').replace(/[\s-]?flat/i, 'b').replace('♯', '#').replace('♭', 'b');
+  const minor = !!found[3] && /^m(in)?/i.test(found[3]) && !/^maj/i.test(found[3]);
+  const k = parseKey(found[1] + acc);
+  if (!k) return null;
+  const pc = minor ? (k.pc + 3) % 12 : k.pc;
+  return KEY_TONIC_NAMES[pc];
+}

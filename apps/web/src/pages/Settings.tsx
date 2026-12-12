@@ -8,6 +8,7 @@ import {
   sendEmailCode, setMemberRole, signOut, signedInEmail, syncNow, verifyEmailCode, type SyncResult, type TeamMember, signInWithPassword, setAccountPassword, setMyProfile } from '../cloud';
 import { disablePush, enablePush, isIos, notify, pushState, type PushState } from '../push';
 import { POSITIONS } from '../components/Roster';
+import { PadLibrary } from '../components/PadLibrary';
 import { useSession } from '../hooks';
 import { SongRenderer } from '../components/SongRenderer';
 import { canVibrate } from '../metronome';
@@ -18,7 +19,7 @@ export function SettingsPage() {
   const [params] = useSearchParams();
   const [section, setSection] = useState<string>(params.get('tab') ?? 'team');
   const items: [string, string][] = [
-    ['team', 'Team & Sync'], ['interface', 'Interface'], ['display', 'Song Display'], ['metronome', 'Metronome'],
+    ['team', 'Team & Sync'], ['interface', 'Interface'], ['display', 'Song Display'], ['metronome', 'Metronome'], ['pads', 'Pads'],
     ['live', 'Live Buttons'], ['pedals', 'Pedals & Controllers'], ['diagrams', 'Chord Diagrams'], ['printing', 'Printing'],
     ['backup', 'Backup'], ['about', 'About'],
   ];
@@ -32,6 +33,7 @@ export function SettingsPage() {
       {section === 'interface' && <InterfaceSettings />}
       {section === 'display' && <DisplaySettings />}
       {section === 'metronome' && <MetronomeSettings />}
+      {section === 'pads' && <PadLibrary />}
       {section === 'live' && <LiveSettings />}
       {section === 'pedals' && <PedalSettings />}
       {section === 'diagrams' && <DiagramSettings />}

@@ -46,6 +46,7 @@ function Shell() {
       </main>
       {!immersive && (
         <nav className="bottom-nav">
+          <span className="nav-brand" aria-hidden><span className="brand-mark">AZ</span></span>
           <NavLink to="/" end>♪<span>Songs</span></NavLink>
           <NavLink to="/sets">☰<span>Sets</span></NavLink>
           <NavLink to={isHostApp ? '/host' : '/join'}>◉<span>Live</span></NavLink>

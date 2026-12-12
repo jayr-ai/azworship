@@ -6,6 +6,16 @@ export interface PrefRow {
   value: unknown;
 }
 
+/** The user's own pad recording for one key (device only, never synced). */
+export interface PadSample {
+  /** Pitch class name: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B. */
+  id: string;
+  name: string;
+  blob: Blob;
+  size: number;
+  updatedAt: string;
+}
+
 export class AZDB extends Dexie {
   songs!: Table<Song, string>;
   arrangements!: Table<Arrangement, string>;
@@ -15,6 +25,7 @@ export class AZDB extends Dexie {
   songVersions!: Table<SongVersion, string>;
   /** Device-only settings. Never synced. */
   prefs!: Table<PrefRow, string>;
+  padSamples!: Table<PadSample, string>;
 
   constructor() {
     super('azworship');
@@ -27,6 +38,7 @@ export class AZDB extends Dexie {
       songVersions: 'id, songId, createdAt, dirty',
       prefs: 'key',
     });
+    this.version(2).stores({ padSamples: 'id' });
   }
 }
 

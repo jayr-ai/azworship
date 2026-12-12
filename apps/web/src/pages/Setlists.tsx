@@ -13,6 +13,7 @@ import {
   deleteSetlist, deleteSetlistItem, formatServiceDate, newSetlist, newSetlistItem, saveSetlist, saveSetlistItems,
 } from '../repo';
 import { useCanEdit } from '../hooks';
+import { isHostApp } from '../App';
 import { ArrangementEditor } from '../components/ArrangementEditor';
 import { MyRequests, NotifyTeam, RosterPanel, RosterView } from '../components/Roster';
 
@@ -52,6 +53,7 @@ export function SetlistsPage() {
               </div>
               {canEdit && <span className={`pill ${s.published ? 'ok' : ''}`}>{s.published ? 'Published' : 'Draft'}</span>}
             </Link>
+            {isHostApp && <Link className="btn small primary load-live" to={`/host?load=${s.id}`} title="Put every song of this setlist in Live Mode, in order">▶ Load in Live</Link>}
           </li>
         ))}
       </ul>
@@ -111,7 +113,8 @@ export function SetlistEditPage() {
           <h1 className="grow">{setlist.name}</h1>
         )}
         {items.length > 0 && <Link className="btn" to={`/print?set=${setlist.id}`} title="Print or save the whole setlist as one PDF">🖨 PDF</Link>}
-        {items.length > 0 && <Link className="btn primary" to={`/set/${setlist.id}/0`}>▶ Play</Link>}
+        {items.length > 0 && !isHostApp && <Link className="btn primary" to={`/set/${setlist.id}/0`}>▶ Play</Link>}
+        {items.length > 0 && isHostApp && <Link className="btn primary" to={`/host?load=${setlist.id}`} title="Put every song of this setlist in Live Mode, in order">▶ Load in Live</Link>}
       </header>
       {canEdit ? (
         <div className="row wrap">

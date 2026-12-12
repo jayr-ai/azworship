@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { arrangementToShorthand, setSectionNote, transposeKey, viewKeys, type ArrangementItem, type Section, type SetlistItem, type Song } from '@azworship/core';
@@ -12,6 +12,7 @@ import { MetronomePanel } from '../components/MetronomePanel';
 import { RehearsalPanel } from '../components/Rehearsal';
 import { PadControls } from '../components/PadControls';
 import { usePad } from '../pads';
+import { useSongLayout, ZoomControl, ZoomedChart, ZOOM_MAX, ZOOM_MIN } from '../components/ChartZoom';
 
 /** /song/:id */
 export function SongPage() {
@@ -22,7 +23,7 @@ export function SongPage() {
   return <SongScreen song={song} />;
 }
 
-/** /set/:setId/:index — swipe through a setlist. */
+/** /set/:setId/:index - swipe through a setlist. */
 export function SetPlayerPage() {
   const { setId, index } = useParams();
   const nav = useNavigate();
@@ -110,6 +111,49 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
   const [metroBpm, setMetroBpm] = useState<number | null>(null);
   const [noteFor, setNoteFor] = useState<Section | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const zoomCtl = useSongLayout(song.id, prefs);
+  const [shown, setShown] = useState({ zoom: 1, cols: 1 });
+  const onShown = useCallback((zoom: number, cols: number) => setShown((s) => (s.zoom === zoom && s.cols === cols ? s : { zoom, cols })), []);
+  // Pinch to zoom (phones and trackpads that send touch).
+  const [pinch, setPinch] = useState<number | null>(null);
+  const pinchRef = useRef<{ d: number; z: number; now: number } | null>(null);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const zoomRef = useRef(zoomCtl);
+  zoomRef.current = zoomCtl;
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const start = (e: TouchEvent) => {
+      if (e.touches.length === 2) pinchRef.current = { d: dist(e.touches), z: shownRef.current.zoom, now: shownRef.current.zoom };
+    };
+    const move = (e: TouchEvent) => {
+      const p = pinchRef.current;
+      if (!p || e.touches.length !== 2) return;
+      e.preventDefault();
+      p.now = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, p.z * (dist(e.touches) / p.d)));
+      setPinch(p.now);
+    };
+    const end = (e: TouchEvent) => {
+      const p = pinchRef.current;
+      if (!p || e.touches.length >= 2) return;
+      pinchRef.current = null;
+      setPinch(null);
+      if (Math.abs(p.now - p.z) > 0.02) zoomRef.current.setZoom(p.now);
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+    };
+  }, []);
+  const layout = pinch != null ? { ...zoomCtl.layout, zoom: pinch, fit: false } : zoomCtl.layout;
 
   // Auto-scroll
   useEffect(() => {
@@ -162,9 +206,9 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
 
   // Swipe between set songs
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const onTouchStart = (e: React.TouchEvent) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY });
+  const onTouchStart = (e: React.TouchEvent) => (touch.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null);
   const onTouchEnd = (e: React.TouchEvent) => {
-    if (!touch.current || !setCtx) return;
+    if (!touch.current || !setCtx || pinch != null) return;
     const dx = e.changedTouches[0].clientX - touch.current.x;
     const dy = e.changedTouches[0].clientY - touch.current.y;
     if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2) (dx < 0 ? setCtx.next : setCtx.prev)();
@@ -264,16 +308,19 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
             {song.notes && <div>{song.notes}</div>}
           </div>
         )}
-        <SongRenderer
-          song={song}
-          playKey={viewKey}
-          capo={capo}
-          sequence={sequence}
-          prefs={prefs}
-          onChordTap={prefs.showDiagrams ? setDiagram : undefined}
-          privateNotes={prefs.notesBySong[song.id]}
-          onEditNote={noteMode ? setNoteFor : undefined}
-        />
+        <ZoomedChart layout={layout} prefs={prefs} scroller={scroller} onFit={zoomCtl.rememberFit} onShown={onShown}
+          deps={[song.content, viewKey, capo, sequence, prefs.chordMode, prefs.lineSpacing, prefs.fontFamily, rehearse, noteMode]}>
+          <SongRenderer
+            song={song}
+            playKey={viewKey}
+            capo={capo}
+            sequence={sequence}
+            prefs={prefs}
+            onChordTap={prefs.showDiagrams ? setDiagram : undefined}
+            privateNotes={prefs.notesBySong[song.id]}
+            onEditNote={noteMode ? setNoteFor : undefined}
+          />
+        </ZoomedChart>
         {setCtx && nextSong && (
           <button className="next-up" onClick={setCtx.next}>Next: {nextSong.title} ›</button>
         )}
@@ -286,6 +333,7 @@ function SongScreen({ song, item, setCtx }: { song: Song; item?: SetlistItem; se
         </div>
       )}
       <div className="fab-row">
+        <ZoomControl ctl={zoomCtl} shownZoom={shown.zoom} shownCols={shown.cols} />
         <button className={`fab ${padOpen ? 'on' : ''} ${pad.playing ? 'pad-on' : ''}`} onClick={() => setPadOpen((o) => !o)} aria-label="Pad" title="Ambient pad in the song's key">〰</button>
         <button className={`fab ${rehearse ? 'on' : ''}`} onClick={() => setRehearse((r) => !r)} aria-label="Rehearse" title="Rehearse: reference video, slow down, loop">🎧</button>
         <button className={`fab ${metro ? 'on' : ''}`} onClick={() => { setMetroBpm(null); setMetro((m) => !m); }} aria-label="Metronome">♩</button>

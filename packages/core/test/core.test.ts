@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import SparkMD5 from 'spark-md5';
 import {
-  parseOnSong, parseCsv, mapCsvColumns, csvCell, setSectionNote, setSingerKey, getSingerKeys, transposeChord, transposeKey, keyInterval, parseChord, nashville, sbpKeyToPc, keyName, chordIntervals,
+  padKeyFromFilename, cueJumpKind, cueJumpTarget, parseOnSong, parseCsv, mapCsvColumns, csvCell, setSectionNote, setSingerKey, getSingerKeys, transposeChord, transposeKey, keyInterval, parseChord, nashville, sbpKeyToPc, keyName, chordIntervals,
   parseChordPro, collapseRepeatedSections, parseShorthand, resolveArrangement, arrangementToShorthand,
   smartPaste, isChordOnlyLine, stripHeaderBlock, parseSbpBackup, parseSbpDataFile, viewKeys, transformSection,
   guitarShapes, sbpLocalDate,
@@ -286,5 +286,41 @@ describe('imports', () => {
     expect(mapCsvColumns(rows[0])).toEqual(['title', 'artist', 'bpm', 'ccli', 'referenceUrl']);
     expect(parseCsv('a;b\n1;2')).toEqual([['a', 'b'], ['1', '2']]);
     expect(csvCell('He said "hi", ok')).toBe('"He said ""hi"", ok"');
+  });
+});
+
+describe('cue jumps', () => {
+  const names = ['Intro', 'Verse 1', 'Pre-Chorus', 'Chorus', 'Verse 2', 'Chorus', 'Bridge', 'Chorus', 'Outro'];
+  it('knows which cues move the section', () => {
+    expect(cueJumpKind('REPEAT CHORUS')).toBe('chorus');
+    expect(cueJumpKind('GO TO BRIDGE')).toBe('bridge');
+    expect(cueJumpKind('ENDING')).toBe('ending');
+    expect(cueJumpKind('LAST TIME')).toBeNull();
+    expect(cueJumpKind('SOFT')).toBeNull();
+    expect(cueJumpKind('PRE-CHORUS AGAIN')).toBeNull();
+  });
+  it('finds the right section', () => {
+    expect(cueJumpTarget('REPEAT CHORUS', names, 1)).toBe(3); // verse 1 -> first chorus (not the pre-chorus)
+    expect(cueJumpTarget('REPEAT CHORUS', names, 5)).toBe(5); // already in a chorus: stay
+    expect(cueJumpTarget('REPEAT CHORUS', names, 8)).toBe(7); // after the last chorus: back to it
+    expect(cueJumpTarget('GO TO BRIDGE', names, 5)).toBe(6);
+    expect(cueJumpTarget('GO TO BRIDGE', names, 7)).toBe(6); // none ahead: the first bridge
+    expect(cueJumpTarget('ENDING', names, 2)).toBe(8);
+    expect(cueJumpTarget('GO TO BRIDGE', ['Verse', 'Chorus'], 0)).toBeNull();
+    expect(cueJumpTarget('REPEAT CHORUS', ['V1', 'PC', 'C', 'V2', 'C'], null)).toBe(2); // short names
+    expect(cueJumpTarget('GO TO BRIDGE', ['Koro', 'Tulay'], 0)).toBe(1); // Tagalog names
+  });
+});
+
+describe('pad sample file names', () => {
+  it('reads the key', () => {
+    expect(padKeyFromFilename('Warm Pad - C#.wav')).toBe('Db');
+    expect(padKeyFromFilename('Pad_D.mp3')).toBe('D');
+    expect(padKeyFromFilename('Foundations Pad Eb.m4a')).toBe('Eb');
+    expect(padKeyFromFilename('Am Pad.mp3')).toBe('C');
+    expect(padKeyFromFilename('Ambient Pad 2 - F sharp.wav')).toBe('F#');
+    expect(padKeyFromFilename('G Major Pad.wav')).toBe('G');
+    expect(padKeyFromFilename('Bb.wav')).toBe('Bb');
+    expect(padKeyFromFilename('Ambient Pad.wav')).toBeNull();
   });
 });

@@ -60,7 +60,7 @@ export interface LiveState {
   key: string | null;
   /** Index of the highlighted block (arrangement entry, or section when no arrangement). */
   section: number | null;
-  setlist: { name: string; items: LiveSetItem[] } | null;
+  setlist: { id?: string; name: string; items: LiveSetItem[] } | null;
   /** Position in the setlist of what is live, or null when a song was deployed outside the setlist. */
   index: number | null;
   cue: LiveCue | null;
@@ -78,7 +78,7 @@ export type ProjectorMode = 'lyrics' | 'black' | 'logo';
 
 export type HostCommand =
   | { type: 'deploy'; song: LiveSong; key?: string | null; section?: number | null }
-  | { type: 'setlist'; name: string; items: LiveSetItem[]; index?: number | null }
+  | { type: 'setlist'; id?: string; name: string; items: LiveSetItem[]; index?: number | null }
   | { type: 'goto'; index: number }
   | { type: 'section'; section: number | null }
   | { type: 'key'; key: string }
@@ -208,7 +208,7 @@ export function applyCommand(s: LiveState, cmd: HostCommand, now: number): LiveS
       break;
     }
     case 'setlist': {
-      next = { ...s, setlist: { name: cmd.name, items: cmd.items } };
+      next = { ...s, setlist: { id: cmd.id, name: cmd.name, items: cmd.items } };
       if (cmd.index != null && cmd.items[cmd.index]) next = showItem(next, cmd.index, now);
       else next.index = s.song ? cmd.items.findIndex((it) => it.song?.id === s.song!.id) : null;
       if (next.index === -1) next.index = null;
@@ -312,4 +312,44 @@ export function decodeJoinPrefs<T>(s: string): T | null {
   } catch {
     return null;
   }
+}
+
+// ---------- cues that move the section ----------
+export type CueJumpKind = 'chorus' | 'bridge' | 'ending';
+
+/** Which kind of section a cue sends the team to, if any. */
+export function cueJumpKind(cueText: string): CueJumpKind | null {
+  const t = cueText.toUpperCase();
+  if (/\b(REPEAT|GO TO|BACK TO|TO THE)?\s*(CHORUS|KORO|REFRAIN)\b/.test(t) && !/PRE[- ]?CHORUS/.test(t)) return 'chorus';
+  if (/\bBRIDGE\b|\bTULAY\b/.test(t)) return 'bridge';
+  if (/\b(ENDING|OUTRO|TAG|END)\b/.test(t)) return 'ending';
+  return null;
+}
+
+function sectionKind(name: string): CueJumpKind | null {
+  const n = name.toLowerCase();
+  if (/pre[- ]?chorus|^pc\d*$/.test(n)) return null;
+  if (/chorus|koro|refrain|^c\d*$/.test(n)) return 'chorus';
+  if (/bridge|tulay|^b\d*$/.test(n)) return 'bridge';
+  if (/outro|ending|^tag|^end|^o\d*$/.test(n)) return 'ending';
+  return null;
+}
+
+/**
+ * The section a cue should jump to, given the song's section names in order and where the
+ * team is now. Chorus: the next chorus (or stay, if already in one; or the last chorus if
+ * there is none ahead). Bridge / ending: the next one ahead, else the first in the song.
+ * Returns null when the song has no such section.
+ */
+export function cueJumpTarget(cueText: string, sectionNames: string[], current: number | null): number | null {
+  const kind = cueJumpKind(cueText);
+  if (!kind) return null;
+  const idx = sectionNames.map((n, i) => (sectionKind(n) === kind ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) return null;
+  const cur = current ?? -1;
+  if (kind === 'chorus') {
+    if (idx.includes(cur)) return cur;
+    return idx.find((i) => i > cur) ?? idx[idx.length - 1];
+  }
+  return idx.find((i) => i > cur) ?? idx[0];
 }
