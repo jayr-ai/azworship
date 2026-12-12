@@ -44,6 +44,8 @@ export interface Harmony extends SyncFields {
   style: HarmonyStyle;
   parts: HPart[];
   markers: HMarker[];
+  /** The song recording the melody came from (the file itself stays on each device). */
+  recording?: { name: string; duration: number } | null;
 }
 
 export interface Arrangement extends SyncFields {

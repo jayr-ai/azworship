@@ -9,3 +9,4 @@ export * from './render';
 export * from './live';
 export * from './imports';
 export * from './harmony';
+export * from './melodyExtract';

@@ -29,7 +29,7 @@ export interface TracePoint {
 }
 
 export function PianoRoll({
-  parts, markers = [], clock, playing, pps, setPps, trace, selected, onTapNote, onTapEmpty, onSeek, height = 300, keyPcs,
+  parts, markers = [], clock, playing, pps, setPps, trace, selected, onTapNote, onTapEmpty, onSeek, height = 300, keyPcs, noteKey,
 }: {
   parts: RollPart[];
   markers?: HMarker[];
@@ -46,6 +46,8 @@ export function PianoRoll({
   height?: number;
   /** Notes of the key, shaded as lanes. */
   keyPcs?: Set<number> | null;
+  /** Key for spelling note names (sharps or flats). */
+  noteKey?: string | null;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -158,7 +160,7 @@ export function PianoRoll({
           g.globalAlpha = 1;
           g.fillStyle = '#0b0d12';
           g.font = `700 ${Math.min(12, nh - 2)}px system-ui, sans-serif`;
-          g.fillText(midiName(n.m).replace(/-?\d+$/, ''), nx + 4, ny + nh / 2 + 4);
+          g.fillText(midiName(n.m, noteKey).replace(/-?\d+$/, ''), nx + 4, ny + nh / 2 + 4);
         }
       });
       g.globalAlpha = 1;
@@ -191,7 +193,7 @@ export function PianoRoll({
     for (let m = lo; m <= hi; m++) {
       if (rh < 9 && mod12(m) !== 0) continue;
       g.fillStyle = mod12(m) === 0 ? '#e5e7eb' : muted;
-      g.fillText(midiName(m), 3, y(m) + rh / 2 + 3.5);
+      g.fillText(midiName(m, noteKey), 3, y(m) + rh / 2 + 3.5);
     }
   };
 

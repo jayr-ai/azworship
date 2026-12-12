@@ -16,6 +16,16 @@ export interface PadSample {
   updatedAt: string;
 }
 
+/** A song recording used for harmony parts (device only: each singer adds their own copy). Keyed by harmony id. */
+export interface RecordingFile {
+  id: string;
+  name: string;
+  blob: Blob;
+  size: number;
+  duration: number;
+  updatedAt: string;
+}
+
 export class AZDB extends Dexie {
   songs!: Table<Song, string>;
   arrangements!: Table<Arrangement, string>;
@@ -27,6 +37,7 @@ export class AZDB extends Dexie {
   prefs!: Table<PrefRow, string>;
   padSamples!: Table<PadSample, string>;
   harmonies!: Table<Harmony, string>;
+  recordings!: Table<RecordingFile, string>;
 
   constructor() {
     super('azworship');
@@ -41,6 +52,7 @@ export class AZDB extends Dexie {
     });
     this.version(2).stores({ padSamples: 'id' });
     this.version(3).stores({ harmonies: 'id, songId, updatedAt, dirty' });
+    this.version(4).stores({ recordings: 'id' });
   }
 }
 

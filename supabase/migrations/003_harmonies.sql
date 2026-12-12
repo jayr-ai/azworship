@@ -16,6 +16,9 @@ create table if not exists public.harmonies (
   deleted_at timestamptz
 );
 
+-- Added later: which song recording the melody came from (name + length; the audio file stays on each device).
+alter table public.harmonies add column if not exists recording jsonb;
+
 drop trigger if exists harmonies_touch on public.harmonies;
 create trigger harmonies_touch before insert or update on public.harmonies for each row execute function public.touch_updated_at();
 create index if not exists harmonies_sync_idx on public.harmonies (team_id, updated_at);

@@ -283,7 +283,17 @@ async function pushTable(t: SyncedTable, teamId: string): Promise<number> {
   if (!rows.length) return 0;
   for (let i = 0; i < rows.length; i += 200) {
     const chunk = rows.slice(i, i + 200);
-    const { error } = await supabase!.from(TABLE_NAME[t]).upsert(chunk.map((r) => toRemote(r, teamId)));
+    let { error } = await supabase!.from(TABLE_NAME[t]).upsert(chunk.map((r) => toRemote(r, teamId)));
+    // A column added to a migration later (e.g. harmonies.recording): upload without it until the SQL is run again.
+    const col = error && /PGRST204|could not find the '(\w+)' column/i.exec(error.message);
+    if (error && col && OPTIONAL_TABLES.has(t)) {
+      const name = /'(\w+)' column/.exec(error.message)?.[1];
+      if (name) {
+        await setLocal(`missingColumn:${t}`, true);
+        ({ error } = await supabase!.from(TABLE_NAME[t]).upsert(chunk.map((r) => { const o = toRemote(r, teamId); delete o[name]; return o; })));
+      }
+    }
+    else if (!error && OPTIONAL_TABLES.has(t)) await setLocal(`missingColumn:${t}`, false);
     if (error) throw new Error(`Upload ${t} failed: ${error.message}`);
     // Clear dirty only if the row was not edited again while uploading.
     await db.transaction('rw', db.table(t), async () => {

@@ -182,6 +182,9 @@ export function playRef(m: number, dur = 1.2, sound: VoiceSound = 'piano') {
 }
 
 // ---------------------------------------------------------------------------
+/** Mixer channel id of the song recording in PartPlayer. */
+export const TRACK_ID = '__recording';
+
 // Part player: plays several parts together with a mixer, speed and looping.
 // Speed changes the tempo only (notes keep their pitch, since they are synthesised).
 // ---------------------------------------------------------------------------
@@ -211,9 +214,14 @@ export class PartPlayer {
   private bus: GainNode | null = null;
   private live: AudioScheduledSourceNode[] = [];
   private end = 0;
+  private noteEnd = 0;
+  /** Optional backing track (a song recording) that plays in step with the parts. */
+  private track: HTMLAudioElement | null = null;
+  private trackUrl = '';
   onEnd: (() => void) | null = null;
 
   constructor() {
+    if (import.meta.env.DEV) (globalThis as { __azPlayer?: PartPlayer }).__azPlayer = this; // for checks in development
     this.master.gain.value = 0.9;
     this.master.connect(this.ctx.destination);
   }
@@ -222,8 +230,33 @@ export class PartPlayer {
     if (parts === this.parts && transpose === this.transpose) return; // same parts: keep playing
     this.parts = parts;
     this.transpose = transpose;
-    this.end = Math.max(0, ...parts.flatMap((p) => p.notes.map((n) => n.t + n.d)));
+    this.noteEnd = Math.max(0, ...parts.flatMap((p) => p.notes.map((n) => n.t + n.d)));
+    this.end = Math.max(this.noteEnd, this.track?.duration || 0);
     for (const p of parts) if (!this.gains.has(p.id)) this.makeGain(p.id, 1);
+    if (this.playing) this.restart();
+  }
+
+  /** Play a recording along with the parts (its mixer channel is TRACK_ID). Pass null to remove it. */
+  setTrack(blob: Blob | null) {
+    if (this.track) {
+      this.track.pause();
+      URL.revokeObjectURL(this.trackUrl);
+      this.track = null;
+      this.gains.get(TRACK_ID)?.disconnect();
+      this.gains.delete(TRACK_ID);
+    }
+    this.end = this.noteEnd;
+    if (!blob) return;
+    const el = new Audio();
+    this.trackUrl = URL.createObjectURL(blob);
+    el.src = this.trackUrl;
+    el.preload = 'auto';
+    el.preservesPitch = true; // slower speed keeps the key
+    const g = this.gains.get(TRACK_ID) ?? this.makeGain(TRACK_ID, 0.7);
+    this.ctx.createMediaElementSource(el).connect(g);
+    if (this.bus) g.connect(this.bus);
+    el.addEventListener('loadedmetadata', () => { this.end = Math.max(this.noteEnd, el.duration || 0); });
+    this.track = el;
     if (this.playing) this.restart();
   }
 
@@ -307,6 +340,7 @@ export class PartPlayer {
 
   dispose() {
     this.pause();
+    this.setTrack(null);
     this.master.disconnect();
   }
 
@@ -315,6 +349,7 @@ export class PartPlayer {
   }
 
   private stopSound() {
+    this.track?.pause();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.bus) {
@@ -343,6 +378,11 @@ export class PartPlayer {
       g.connect(this.bus);
     }
     this.scheduledUntil = this.songAt;
+    if (this.track) {
+      this.track.playbackRate = this.rate;
+      this.track.currentTime = this.songAt;
+      void this.track.play().catch(() => { /* not allowed yet: parts still play */ });
+    }
     this.tick();
     this.timer = setInterval(() => this.tick(), 50);
   }
@@ -357,6 +397,7 @@ export class PartPlayer {
       this.onEnd?.();
       return;
     }
+    this.followTrack();
     const horizon = now + 0.4 * this.rate;
     if (this.scheduledUntil >= horizon) return;
     const from = this.scheduledUntil;
@@ -371,6 +412,19 @@ export class PartPlayer {
       const t = Math.min(horizon, passStart + len) - k * len;
       if (f < t) this.scheduleSong(f, t, k * len);
       if (passStart + len >= horizon) break;
+    }
+  }
+
+  /** The recording is the master clock: nudge the parts' clock to it, or move the recording after a loop jump. */
+  private followTrack() {
+    const el = this.track;
+    if (!el || el.paused || el.seeking || el.readyState < 3) return;
+    const want = this.wrap(this.raw());
+    const drift = el.currentTime - want;
+    if (Math.abs(drift) > 0.75) {
+      el.currentTime = want; // loop back to the start of the section
+    } else if (Math.abs(drift) > 0.03) {
+      this.anchor -= drift / this.rate;
     }
   }
 

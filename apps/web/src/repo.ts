@@ -76,6 +76,7 @@ export async function saveHarmony(h: Harmony): Promise<Harmony> {
 
 export async function deleteHarmony(id: string): Promise<void> {
   await db.harmonies.update(id, { deletedAt: nowIso(), updatedAt: nowIso(), dirty: 1 });
+  await db.recordings.delete(id);
   requestSync();
 }
 

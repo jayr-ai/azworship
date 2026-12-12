@@ -1,6 +1,6 @@
 // Vocal harmony: pitch detection, sung pitch -> notes, chord-aware harmony parts, MIDI in/out.
 // Pure functions (no browser APIs) so they run in tests and on any device.
-import { chordIntervals, mod12, parseChord, parseKey } from './music';
+import { chordIntervals, mod12, namesForKey, parseChord, parseKey } from './music';
 
 /** One note. Times in seconds from the start of the recording; m = MIDI note number (60 = middle C). */
 export interface HNote {
@@ -41,8 +41,10 @@ export const PART_LABELS: Record<PartRole, string> = {
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 /** "C4", "F#3"... (middle C = C4). */
-export function midiName(m: number): string {
-  return NOTE_NAMES[mod12(m)] + (Math.floor(m / 12) - 1);
+/** Note name with octave (C4 = middle C). With a key, sharps or flats follow it (G# in A major, Ab in Eb). */
+export function midiName(m: number, key?: string | null): string {
+  const names = key ? namesForKey(parseKey(key)) : NOTE_NAMES;
+  return names[mod12(m)] + (Math.floor(m / 12) - 1);
 }
 export const midiToHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 export const hzToMidi = (f: number) => 69 + 12 * Math.log2(f / 440);

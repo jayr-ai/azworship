@@ -10,9 +10,11 @@ import { db } from '../db';
 import { useCanEdit } from '../hooks';
 import { getLocal } from '../prefs';
 import { deleteHarmony, saveHarmony } from '../repo';
-import { audioCtx, PartPlayer, playRef, shifted, startMic, type MicStream, type VoiceSound } from '../harmony/audio';
+import { audioCtx, PartPlayer, playRef, shifted, startMic, TRACK_ID, type MicStream, type VoiceSound } from '../harmony/audio';
+import { fmtTime } from '../harmony/recording';
 import { PART_COLORS, PianoRoll, type TracePoint } from '../harmony/PianoRoll';
 import { Recorder } from '../harmony/Recorder';
+import { FromRecording, type RecordingMelody } from '../harmony/FromRecording';
 
 export function HarmonyPage() {
   const { id } = useParams();
@@ -44,16 +46,26 @@ function HarmonyScreen({ song, harmony }: { song: Song; harmony: Harmony | null 
   const [tab, setTab] = useState<'practise' | 'edit'>(harmony ? 'practise' : 'edit');
   const [rerecord, setRerecord] = useState(false);
   const chart = useChart(song);
-  const missingTable = useLiveQuery(() => getLocal<boolean>('missingTable:harmonies', false), []);
+  const missingTable = useLiveQuery(async () => (await getLocal<boolean>('missingTable:harmonies', false)) || (await getLocal<boolean>('missingColumn:harmonies', false)), []);
 
-  const create = async (melody: HNote[], markers: HMarker[], bpm: number | null, extra: HPart[] = []) => {
+  const create = async (melody: HNote[], markers: HMarker[], bpm: number | null, extra: HPart[] = [], rec?: RecordingMelody) => {
     const base: Harmony = harmony ?? {
       id: newId(), songId: song.id, name: 'Harmony', key: playKey, bpm, style: 'worship', parts: [], markers: [], updatedAt: '', deletedAt: null, dirty: 1,
     };
+    // Parts are made in the recording's key when the melody came from one, else in the song's play key.
+    const key = rec?.key ?? playKey;
     const mel = newPart('melody', melody);
-    const chords = allChords(song.content).map((c) => transposeChord(c, keyInterval(song.key, playKey), playKey));
-    const gen = extra.length ? extra : harmonize(melody, { key: playKey, chords, bpm, style: base.style });
-    await saveHarmony({ ...base, key: playKey, bpm: bpm ?? base.bpm, parts: [mel, ...gen], markers: markers.length ? markers : base.markers });
+    const chords = allChords(song.content).map((c) => transposeChord(c, keyInterval(song.key, key), key));
+    const gen = extra.length ? extra : harmonize(melody, { key, chords, bpm, style: base.style });
+    if (rec) {
+      await db.recordings.put({ id: base.id, name: rec.file.name, blob: rec.file, size: rec.file.size, duration: rec.duration, updatedAt: new Date().toISOString() });
+    } else {
+      await db.recordings.delete(base.id);
+    }
+    await saveHarmony({
+      ...base, key, bpm: bpm ?? base.bpm, parts: [mel, ...gen], markers: markers.length || rec ? markers : base.markers,
+      recording: rec ? { name: rec.file.name, duration: Math.round(rec.duration * 10) / 10 } : null,
+    });
     setRerecord(false);
     setTab('edit');
   };
@@ -74,7 +86,7 @@ function HarmonyScreen({ song, harmony }: { song: Song; harmony: Harmony | null 
         )}
       </header>
       {canEdit && missingTable && (
-        <p className="banner warn small">Harmony parts are saved on this device but not shared with the team yet: run <code>supabase/migrations/003_harmonies.sql</code> once in Supabase (SQL Editor).</p>
+        <p className="banner warn small">Harmony parts are saved on this device but not shared with the team yet: run <code>supabase/migrations/003_harmonies.sql</code> in Supabase (SQL Editor). If you ran it before, run it once more: it has a new column.</p>
       )}
 
       {!harmony && !canEdit && (
@@ -104,10 +116,11 @@ function Setup({ song, playKey, sections, hasHarmony, onMelody, onCancel }: {
   playKey: string;
   sections: string[];
   hasHarmony: boolean;
-  onMelody: (melody: HNote[], markers: HMarker[], bpm: number | null, extra?: HPart[]) => Promise<void>;
+  onMelody: (melody: HNote[], markers: HMarker[], bpm: number | null, extra?: HPart[], rec?: RecordingMelody) => Promise<void>;
   onCancel?: () => void;
 }) {
-  const [src, setSrc] = useState<'sing' | 'midi' | null>(null);
+  const [src, setSrc] = useState<'sing' | 'midi' | 'recording' | null>(null);
+  const chartChords = useMemo(() => [...new Set(allChords(song.content).map((c) => transposeChord(c, keyInterval(song.key, playKey), playKey)))], [song.content, song.key, playKey]);
   const [midi, setMidi] = useState<{ bpm: number | null; tracks: { name: string; notes: HNote[] }[] } | null>(null);
   const [track, setTrack] = useState(0);
   const [allAsParts, setAllAsParts] = useState(false);
@@ -125,6 +138,9 @@ function Setup({ song, playKey, sections, hasHarmony, onMelody, onCancel }: {
     }
   };
 
+  if (src === 'recording') {
+    return <FromRecording chartKey={playKey} chords={chartChords} sections={sections} onCancel={() => setSrc(null)} onUse={(r) => void onMelody(r.melody, r.markers, song.bpm, [], r)} />;
+  }
   if (src === 'sing') return <Recorder songKey={playKey} bpm={song.bpm} sections={sections} onCancel={() => setSrc(null)} onUse={(m, mk, bpm) => void onMelody(m, mk, bpm)} />;
 
   return (
@@ -138,6 +154,11 @@ function Setup({ song, playKey, sections, hasHarmony, onMelody, onCancel }: {
         {hasHarmony && ' Hand-edited parts will be replaced.'}
       </p>
       <div className="h-sources">
+        <button className="h-source" onClick={() => setSrc('recording')}>
+          <span className="h-source-ic">🎧</span>
+          <strong>From a recording (MP3)</strong>
+          <span className="muted small">The app listens to the song and finds the melody. Fastest; check the notes after.</span>
+        </button>
         <button className="h-source" onClick={() => setSrc('sing')}>
           <span className="h-source-ic">🎙</span>
           <strong>Sing it in</strong>
@@ -150,7 +171,6 @@ function Setup({ song, playKey, sections, hasHarmony, onMelody, onCancel }: {
           <input type="file" accept=".mid,.midi,audio/midi" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setSrc('midi'); void loadMidi(f); } }} />
         </label>
       </div>
-      <p className="muted small">Pulling the melody out of a song recording comes in a later update.</p>
       {err && <p className="error small">{err}</p>}
       {src === 'midi' && midi && (
         <div className="stack">
@@ -162,7 +182,7 @@ function Setup({ song, playKey, sections, hasHarmony, onMelody, onCancel }: {
           {midi.tracks.length > 1 && (
             <label className="check"><input type="checkbox" checked={allAsParts} onChange={(e) => setAllAsParts(e.target.checked)} /> Use the other tracks as the harmony parts (instead of writing new ones)</label>
           )}
-          <PianoRoll parts={[{ id: 'm', role: 'melody', notes: topLine(midi.tracks[track].notes), look: 'main' }]} playing={false} pps={40} height={180} keyPcs={scalePcs(playKey)} />
+          <PianoRoll parts={[{ id: 'm', role: 'melody', notes: topLine(midi.tracks[track].notes), look: 'main' }]} playing={false} pps={40} height={180} keyPcs={scalePcs(playKey)} noteKey={playKey} />
           <button className="btn primary" onClick={() => {
             const melody = topLine(midi.tracks[track].notes);
             const extra = allAsParts ? midi.tracks.filter((_, i) => i !== track).map((t) => ({ ...newPart('custom', topLine(t.notes)), name: t.name })) : [];
@@ -187,6 +207,9 @@ function Editor({ song, harmony, onRerecord, onPractise }: { song: Song; harmony
   const [msg, setMsg] = useState('');
   const undo = useRef<Harmony[]>([]);
   const player = useRef<PartPlayer | null>(null);
+  const recFile = useLiveQuery(async () => (await db.recordings.get(harmony.id)) ?? null, [harmony.id]);
+  const [withRec, setWithRec] = useState(true);
+  useEffect(() => { player.current?.setTrack(withRec && recFile ? recFile.blob : null); }, [recFile, withRec]);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setH(harmony), [harmony.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => player.current?.dispose(), []);
@@ -237,7 +260,10 @@ function Editor({ song, harmony, onRerecord, onPractise }: { song: Song; harmony
   };
 
   const togglePlay = () => {
-    if (!player.current) player.current = new PartPlayer();
+    if (!player.current) {
+      player.current = new PartPlayer();
+      if (withRec && recFile) player.current.setTrack(recFile.blob);
+    }
     const p = player.current;
     if (playing) {
       p.pause();
@@ -271,11 +297,12 @@ function Editor({ song, harmony, onRerecord, onPractise }: { song: Song; harmony
             ))}
           </div>
           <span className="grow" />
+          {recFile && <label className="check small"><input type="checkbox" checked={withRec} onChange={(e) => setWithRec(e.target.checked)} /> With the recording</label>}
           <button className={`btn small ${playing ? 'danger-solid' : 'primary'}`} onClick={togglePlay}>{playing ? '■ Stop' : '▶ Play all'}</button>
         </div>
         <PianoRoll
           parts={h.parts.map((p) => ({ id: p.id, role: p.role, notes: p.notes, look: p.id === part?.id ? 'main' : 'dim' }))}
-          markers={h.markers} playing={playing} pps={pps} setPps={setPps} height={320} keyPcs={scalePcs(h.key)}
+          markers={h.markers} playing={playing} pps={pps} setPps={setPps} height={320} keyPcs={scalePcs(h.key)} noteKey={h.key}
           clock={() => player.current?.time() ?? 0} selected={sel}
           onTapNote={(pid, i) => {
             if (pid !== part?.id) setPartId(pid);
@@ -296,7 +323,7 @@ function Editor({ song, harmony, onRerecord, onPractise }: { song: Song; harmony
           onSeek={(t) => player.current?.seek(t)}
         />
         <div className="h-tools">
-          <span className="muted small h-sel">{selNote ? `${midiName(selNote.m)} · ${selNote.d.toFixed(2)}s` : addMode ? 'Tap the grid to add a note' : 'Tap a note to change it'}</span>
+          <span className="muted small h-sel">{selNote ? `${midiName(selNote.m, h.key)} · ${selNote.d.toFixed(2)}s` : addMode ? 'Tap the grid to add a note' : 'Tap a note to change it'}</span>
           <button className="btn small" disabled={!selNote} onClick={() => changeSel((n) => ({ ...n, m: n.m + 1 }))} title="Higher">▲</button>
           <button className="btn small" disabled={!selNote} onClick={() => changeSel((n) => ({ ...n, m: n.m - 1 }))} title="Lower">▼</button>
           <button className="btn small" disabled={!selNote} onClick={() => changeSel((n) => ({ ...n, t: Math.max(0, n.t - beat / 4) }))} title="Earlier">◀</button>
@@ -370,9 +397,15 @@ function Practice({ song, harmony, words }: { song: Song; harmony: Harmony; word
   const player = useRef<PartPlayer | null>(null);
   const mic = useRef<MicStream | null>(null);
   const trace = useRef<TracePoint[]>([]);
+  const recFile = useLiveQuery(async () => (await db.recordings.get(harmony.id)) ?? null, [harmony.id]);
+  const [withRec, setWithRec] = useState(true);
+  const useRec = withRec && !!recFile;
+  const playKey = song.playKey ?? song.key;
+  const nowKey = useRec ? harmony.key : playKey;
 
   // Play in the song's current key, even if the parts were made in another one.
-  let transpose = keyInterval(harmony.key, song.playKey ?? song.key);
+  // With the recording on, parts stay in the recording's key (a recording cannot change key).
+  let transpose = useRec ? 0 : keyInterval(harmony.key, playKey);
   if (transpose > 6) transpose -= 12;
   const parts = useMemo(() => harmony.parts.map((p) => ({ ...p, notes: shifted(p.notes, transpose) })), [harmony.parts, transpose]);
   const myPart = parts.find((p) => p.id === mine);
@@ -383,21 +416,28 @@ function Practice({ song, harmony, words }: { song: Song; harmony: Harmony; word
     if (!player.current) {
       player.current = new PartPlayer();
       player.current.onEnd = () => setPlaying(false);
+      if (useRec) player.current.setTrack(recFile!.blob);
     }
     return player.current;
   };
+  useEffect(() => {
+    const p = player.current;
+    if (!p) return;
+    p.setTrack(useRec ? recFile!.blob : null);
+  }, [useRec, recFile]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => {
     player.current?.dispose();
     mic.current?.stop();
   }, []);
 
   // Keep the player in step with the settings.
-  const volOf = (id: string) => (muted[id] ? 0 : vols[id] ?? (id === mine ? MIX[mix].mine : MIX[mix].others));
+  const volOf = (id: string) => (muted[id] ? 0 : vols[id] ?? (id === TRACK_ID ? 0.7 : id === mine ? MIX[mix].mine : MIX[mix].others));
   useEffect(() => {
     if (!player.current) return;
     const p = player.current;
     p.setParts(parts);
     for (const part of parts) p.setGain(part.id, volOf(part.id));
+    if (useRec) p.setGain(TRACK_ID, volOf(TRACK_ID));
   });
   useEffect(() => { player.current?.setRate(rate); }, [rate]);
   useEffect(() => { player.current?.setSound(sound); }, [sound]);
@@ -417,6 +457,7 @@ function Practice({ song, harmony, words }: { song: Song; harmony: Harmony; word
     }
     p.setParts(parts);
     for (const part of parts) p.setGain(part.id, volOf(part.id));
+    if (useRec) p.setGain(TRACK_ID, volOf(TRACK_ID));
     p.setRate(rate);
     p.setSound(sound);
     p.setLoop(loopIdx >= 0 ? [loops[loopIdx].a, loops[loopIdx].b] : null);
@@ -469,7 +510,7 @@ function Practice({ song, harmony, words }: { song: Song; harmony: Harmony; word
   };
 
   const now = player.current?.time() ?? 0;
-  const len = player.current?.length || Math.max(0, ...parts.flatMap((p) => p.notes.map((n) => n.t + n.d)));
+  const len = player.current?.length || Math.max(useRec ? recFile!.duration : 0, ...parts.flatMap((p) => p.notes.map((n) => n.t + n.d)));
   const curMarker = [...markers].reverse().find((m) => m.t <= now + 0.05) ?? null;
   const lyric = curMarker ? words.get(curMarker.label) : null;
   const mm = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -477,7 +518,9 @@ function Practice({ song, harmony, words }: { song: Song; harmony: Harmony; word
 
   return (
     <div className="stack studio">
-      {transpose !== 0 && <p className="muted small">Parts were made in {harmony.key}; playing in {song.playKey ?? song.key} to match the song.</p>}
+      {transpose !== 0 && <p className="muted small">Parts were made in {harmony.key}; playing in {playKey} to match the song.</p>}
+      {useRec && harmony.key !== playKey && <p className="muted small">Playing in {harmony.key}, the key of the recording. Turn the recording off to practise in {playKey}.</p>}
+      {harmony.recording && recFile === null && <AddRecording harmony={harmony} />}
       <div className="card">
         <div className="row wrap gap">
           <span className="muted small">I sing</span>
@@ -491,7 +534,7 @@ function Practice({ song, harmony, words }: { song: Song; harmony: Harmony; word
         </div>
         <PianoRoll
           parts={parts.map((p) => ({ id: p.id, role: p.role, notes: p.notes, look: p.id === mine ? 'main' : 'dim' }))}
-          markers={markers} playing={playing} pps={pps} setPps={setPps} height={300} keyPcs={scalePcs(song.playKey ?? song.key)}
+          markers={markers} playing={playing} pps={pps} setPps={setPps} height={300} keyPcs={scalePcs(useRec ? harmony.key : playKey)} noteKey={useRec ? harmony.key : playKey}
           clock={() => player.current?.time() ?? 0} trace={checking ? trace : undefined}
           onSeek={(t) => { getPlayer().seek(t); setTick((n) => n + 1); }}
           onTapNote={(pid, i) => { const n = parts.find((p) => p.id === pid)?.notes[i]; if (n) { playRef(n.m, 0.6, sound); getPlayer().seek(n.t); } }}
@@ -537,6 +580,15 @@ function Practice({ song, harmony, words }: { song: Song; harmony: Harmony; word
             ))}
           </div>
           <p className="muted small">{MIX[mix].tip}</p>
+          {recFile && (
+            <div className="mix-row">
+              <span className="h-dot" style={{ ['--c' as string]: '#94a3b8' }} />
+              <span className="mix-name">Recording</span>
+              <button className={`btn small ${useRec ? 'ghost' : 'danger-solid'}`} onClick={() => setWithRec((w) => !w)} aria-label="Recording on or off" title={useRec ? 'Turn the recording off' : 'Turn the recording on'}>{useRec ? '🔈' : '🔇'}</button>
+              <input type="range" min={0} max={100} value={useRec ? Math.round(volOf(TRACK_ID) * 100) : 0} disabled={!useRec} aria-label="Recording volume"
+                onChange={(e) => setVols((v) => ({ ...v, [TRACK_ID]: Number(e.target.value) / 100 }))} />
+            </div>
+          )}
           {parts.map((p) => (
             <div key={p.id} className="mix-row">
               <span className="h-dot" style={{ ['--c' as string]: PART_COLORS[p.role] }} />
@@ -557,8 +609,8 @@ function Practice({ song, harmony, words }: { song: Song; harmony: Harmony; word
           {checking && (
             <div className="meter">
               <div className="meter-notes">
-                <div><span className="muted small">Your note</span><strong>{meter.target !== null ? midiName(meter.target) : '-'}</strong></div>
-                <div><span className="muted small">You sing</span><strong className={meter.cents === null ? '' : Math.abs(meter.cents) <= 50 ? 'ok-text' : 'warn-text'}>{meter.sung !== null ? midiName(Math.round(meter.sung)) : '-'}</strong></div>
+                <div><span className="muted small">Your note</span><strong>{meter.target !== null ? midiName(meter.target, nowKey) : '-'}</strong></div>
+                <div><span className="muted small">You sing</span><strong className={meter.cents === null ? '' : Math.abs(meter.cents) <= 50 ? 'ok-text' : 'warn-text'}>{meter.sung !== null ? midiName(Math.round(meter.sung), nowKey) : '-'}</strong></div>
               </div>
               <div className="meter-bar" aria-label="Pitch">
                 <span className="meter-zone" />
@@ -569,11 +621,45 @@ function Practice({ song, harmony, words }: { song: Song; harmony: Harmony; word
             </div>
           )}
           {myPart && !checking && (
-            <button className="btn small" onClick={() => myPart.notes[0] && playRef(myPart.notes[0].m, 1.2, sound)}>🎵 My first note ({myPart.notes[0] ? midiName(myPart.notes[0].m) : '-'})</button>
+            <button className="btn small" onClick={() => myPart.notes[0] && playRef(myPart.notes[0].m, 1.2, sound)}>🎵 My first note ({myPart.notes[0] ? midiName(myPart.notes[0].m, nowKey) : '-'})</button>
           )}
         </div>
       </div>
       <p className="muted small">Parts: {harmony.parts.map((p) => PART_LABELS[p.role] === p.name ? p.name : `${p.name}`).join(', ')}. Made {harmony.style === 'satb' ? 'as SATB' : 'worship style'}.</p>
+    </div>
+  );
+}
+
+/** A singer adds their own copy of the recording the parts were made from. */
+function AddRecording({ harmony }: { harmony: Harmony }) {
+  const [err, setErr] = useState('');
+  const rec = harmony.recording!;
+  const add = async (f: File) => {
+    setErr('');
+    const el = new Audio();
+    const url = URL.createObjectURL(f);
+    const duration = await new Promise<number>((resolve) => {
+      el.onloadedmetadata = () => resolve(el.duration);
+      el.onerror = () => resolve(NaN);
+      el.src = url;
+    });
+    URL.revokeObjectURL(url);
+    if (!Number.isFinite(duration)) return setErr('This file could not be read as audio.');
+    if (Math.abs(duration - rec.duration) > 2 &&
+      !window.confirm(`This file is ${fmtTime(duration)} long; the parts were made from one that is ${fmtTime(rec.duration)}. It may be a different version and the parts may not line up. Use it anyway?`)) return;
+    await db.recordings.put({ id: harmony.id, name: f.name, blob: f, size: f.size, duration, updatedAt: new Date().toISOString() });
+  };
+  return (
+    <div className="card row wrap gap">
+      <div className="grow">
+        <strong>🎧 Practise over the original recording</strong>
+        <p className="muted small">The parts were made from <strong>{rec.name}</strong> ({fmtTime(rec.duration)}). Add your copy of that song on this device to sing along with it.</p>
+        {err && <p className="error small">{err}</p>}
+      </div>
+      <label className="btn small primary">
+        📁 Add the recording
+        <input type="file" accept="audio/*,.mp3,.m4a,.wav,.aac" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void add(f); }} />
+      </label>
     </div>
   );
 }

@@ -178,13 +178,13 @@ How it is used:
 
 Open a song, then **🎶 Harmony** (or ⚙ → Make harmony parts).
 
-1. **Melody in:** the lead singer sings the melody once into the app (best: quiet room, optional click + count-in, tap Verse / Chorus as each part starts), or import a MIDI file.
+1. **Melody in:** choose an MP3 of the song (the app finds the lead vocal's notes and the recording's key; play it back to check, tap Verse / Chorus as it plays), or the lead singer sings the melody once into the app (best: quiet room, optional click + count-in, tap Verse / Chorus as each part starts), or import a MIDI file.
 2. **Harmony out:** the app writes parts that fit the song's chords: worship style (high + low harmony) or SATB (alto, tenor, bass). Fix any note on the note grid (tap a note: ▲▼ pitch, ◀▶ timing, ⇤⇥ length), export a MIDI file.
 3. **Practise:** each singer picks their part. Mix steps: 1 Learn (your part loud), 2 Blend, 3 On your own (your part off). Speed 50-100% without changing the key, loop a section, piano or choir "ooh" sound, and **Check my pitch** (green dots = on your note; headphones recommended).
 
-Parts follow the song's current key. Directors and editors make parts; everyone can practise.
+Parts follow the song's current key. If they came from a recording, practise over that recording too (at any speed, the key stays); each singer adds their own copy of the file on their device. Turn the recording off to sing the parts in your chart's key. Directors and editors make parts; everyone can practise.
 
-**One-time setup to share parts with the team:** Supabase → SQL Editor → paste `supabase/migrations/003_harmonies.sql` → Run. Until then parts stay on the device that made them.
+**One-time setup to share parts with the team:** Supabase → SQL Editor → paste `supabase/migrations/003_harmonies.sql` → Run (if you ran it before, run it again: it gained a column). Until then parts stay on the device that made them.
 
 ## Hosting (GitHub Pages)
 

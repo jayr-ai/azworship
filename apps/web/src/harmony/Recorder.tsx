@@ -127,7 +127,7 @@ export function Recorder({ songKey, bpm: songBpm, sections, onUse, onCancel }: {
         <>
           <div className="rec-live">
             <span className={`rec-dot ${phase === 'rec' ? 'on' : ''}`} />
-            <strong className="rec-note">{phase === 'countin' ? count || '…' : live.m !== null ? midiName(Math.round(live.m)) : '-'}</strong>
+            <strong className="rec-note">{phase === 'countin' ? count || '…' : live.m !== null ? midiName(Math.round(live.m), songKey) : '-'}</strong>
             <span className="muted">{phase === 'countin' ? 'Count-in' : mm(elapsed)}</span>
             <span className="rec-level"><span style={{ width: `${Math.round(live.level * 100)}%` }} /></span>
           </div>
@@ -137,7 +137,7 @@ export function Recorder({ songKey, bpm: songBpm, sections, onUse, onCancel }: {
               {sections.map((s) => <button key={s} className="btn small" disabled={phase !== 'rec'} onClick={() => mark(s)}>{s}</button>)}
             </div>
           )}
-          <PianoRoll parts={[]} trace={trace} playing pps={60} height={200} clock={() => (phase === 'rec' ? audioCtx().currentTime - t0.current : 0)} markers={markers} keyPcs={scalePcs(songKey)} />
+          <PianoRoll parts={[]} trace={trace} playing pps={60} height={200} clock={() => (phase === 'rec' ? audioCtx().currentTime - t0.current : 0)} markers={markers} keyPcs={scalePcs(songKey)} noteKey={songKey} />
           <button className="btn danger-solid big" onClick={stop}>■ Stop</button>
         </>
       )}
@@ -145,7 +145,7 @@ export function Recorder({ songKey, bpm: songBpm, sections, onUse, onCancel }: {
         <>
           {err && <p className="error small">{err}</p>}
           <p className="small">{notes.length ? <>Heard <strong>{notes.length} notes</strong> in {mm(frames.current.at(-1)?.t ?? 0)}. Check them below; you can fix single notes after.</> : 'No clear notes were heard. Try again a bit louder, closer to the microphone.'}</p>
-          <PianoRoll parts={[{ id: 'm', role: 'melody', notes, look: 'main' }]} markers={markers} playing={false} pps={50} height={220} keyPcs={scalePcs(songKey)} />
+          <PianoRoll parts={[{ id: 'm', role: 'melody', notes, look: 'main' }]} markers={markers} playing={false} pps={50} height={220} keyPcs={scalePcs(songKey)} noteKey={songKey} />
           <div className="row wrap gap">
             <label className="check"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Keep notes in the key</label>
             {useClick && <label className="check"><input type="checkbox" checked={quant} onChange={(e) => setQuant(e.target.checked)} /> Line up with the beat</label>}
