@@ -393,3 +393,17 @@ label.check.big { font-weight: 600; }
 .pad-bar-head { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 .fab.pad-on { box-shadow: 0 0 0 3px #a78bfa, 0 4px 14px rgba(0,0,0,.35); }
 .csv-changes li { margin: 2px 0; }
+/* roster + notifications */
+.roster-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.roster-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.roster-row:last-child { border-bottom: 0; }
+.roster-row.st-declined .roster-name { text-decoration: line-through; opacity: 0.7; }
+.roster-status { font-size: 18px; width: 24px; text-align: center; }
+.roster-name { font-weight: 600; }
+.roster-pos { width: 140px; }
+.roster-set { width: 64px; }
+.row.between { justify-content: space-between; align-items: center; }
+.ok-text { color: var(--accent); }
+.notify-banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--accent); background: var(--surface); }
+.notify-banner span { font-weight: 600; flex: 1; }
+.push-card .steps { margin: 0; padding-left: 20px; }

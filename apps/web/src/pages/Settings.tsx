@@ -1,11 +1,13 @@
-import { Link } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
 import { blankSong } from '@azworship/core';
 import { setPrefs, THEMES, usePrefs, useLocal, type Prefs, type ThemeColors, type ThemeId } from '../prefs';
 import { exportBackup, importBackup, localDate } from '../repo';
 import {
   cloudEnabled, createTeam, describeSync, joinTeam, listMembers, refreshMembership, removeMember, rotateInviteCode,
-  sendEmailCode, setMemberRole, signOut, signedInEmail, syncNow, verifyEmailCode, type SyncResult, type TeamMember, signInWithPassword, setAccountPassword } from '../cloud';
+  sendEmailCode, setMemberRole, signOut, signedInEmail, syncNow, verifyEmailCode, type SyncResult, type TeamMember, signInWithPassword, setAccountPassword, setMyProfile } from '../cloud';
+import { disablePush, enablePush, isIos, notify, pushState, type PushState } from '../push';
+import { POSITIONS } from '../components/Roster';
 import { useSession } from '../hooks';
 import { SongRenderer } from '../components/SongRenderer';
 import { canVibrate } from '../metronome';
@@ -13,7 +15,8 @@ import { canVibrate } from '../metronome';
 const SAMPLE = blankSong({ key: 'G', content: '{c: Chorus}\n[G]How great is our [Em]God\nSing with [C]me, how great is our [D]God' });
 
 export function SettingsPage() {
-  const [section, setSection] = useState<string>('team');
+  const [params] = useSearchParams();
+  const [section, setSection] = useState<string>(params.get('tab') ?? 'team');
   const items: [string, string][] = [
     ['team', 'Team & Sync'], ['interface', 'Interface'], ['display', 'Song Display'], ['metronome', 'Metronome'],
     ['live', 'Live Buttons'], ['pedals', 'Pedals & Controllers'], ['diagrams', 'Chord Diagrams'], ['printing', 'Printing'],
@@ -156,6 +159,7 @@ function TeamSync() {
             </ul>
           </div>
         )}
+        <PushCard />
         {who && who !== '(guest device)' && (
           <div className="card">
             <h3>Password for your other devices</h3>
@@ -283,12 +287,13 @@ function InterfaceSettings() {
       </div>
       <div className="card">
         <h3>Your name and instrument</h3>
+        <ProfileSync name={p.member.name} instrument={p.member.instrument} />
         <div className="row">
           <label className="grow">Name<input value={p.member.name} onChange={(e) => setPrefs({ member: { ...p.member, name: e.target.value } })} /></label>
           <label className="grow">Instrument
             <select value={p.member.instrument} onChange={(e) => setPrefs({ member: { ...p.member, instrument: e.target.value } })}>
-              <option value="">—</option>
-              {['Vocals', 'Acoustic guitar', 'Electric guitar', 'Keys', 'Bass', 'Drums', 'Music director'].map((i) => <option key={i}>{i}</option>)}
+              <option value="">-</option>
+              {POSITIONS.filter((i) => !['Sound', 'Projection'].includes(i)).map((i) => <option key={i}>{i}</option>)}
             </select>
           </label>
         </div>
@@ -458,6 +463,74 @@ function About() {
       <h3>AZWorship</h3>
       <p className="muted">Version 0.1 (Phase 1). Chord charts, arrangements, setlists, themes, metronome and team sync.</p>
       <p className="muted small">Install on your phone: iPhone: Safari → Share → Add to Home Screen. Android: Chrome → ⋮ → Install app.</p>
+    </div>
+  );
+}
+
+/** Keep my team membership's name/instrument in step with this device's (debounced). */
+function ProfileSync({ name, instrument }: { name: string; instrument: string }) {
+  const session = useSession();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (!session) return;
+    const t = setTimeout(() => void setMyProfile(name, instrument).then(() => refreshMembership()), 900);
+    return () => clearTimeout(t);
+  }, [name, instrument, session]);
+  return session ? <p className="muted small">Your team sees this name and instrument when the MD plans who serves.</p> : null;
+}
+
+function PushCard() {
+  const [state, setState] = useState<PushState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    void pushState().then(setState);
+  }, []);
+  const run = async (fn: () => Promise<string>) => {
+    setBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      setMsg(await fn());
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+      setState(await pushState());
+    }
+  };
+  const ios = isIos();
+  return (
+    <div className="card push-card">
+      <h3>🔔 Notifications on this device</h3>
+      <p className="muted small">Get a notification when you are asked to serve, when a setlist is published, and (for the MD) when someone answers.</p>
+      {state === 'on' && (
+        <div className="row wrap">
+          <span className="pill ok">On</span>
+          <button className="btn small" disabled={busy} onClick={() => run(async () => { const r = await notify({ kind: 'test' }); return r.sent ? 'Test sent. It should appear in a few seconds.' : 'Nothing was delivered. Try turning notifications off and on again.'; })}>Send a test</button>
+          <button className="btn ghost small" disabled={busy} onClick={() => run(async () => { await disablePush(); return 'Notifications turned off on this device.'; })}>Turn off</button>
+        </div>
+      )}
+      {state === 'off' && <button className="btn primary" disabled={busy} onClick={() => run(async () => { await enablePush(); return 'Notifications are on. Tap "Send a test" to check.'; })}>Turn on notifications</button>}
+      {state === 'denied' && <p className="small">Notifications are blocked for AZWorship. Allow them in {ios ? 'Settings → Notifications → AZWorship' : 'your browser or phone settings for this site'}, then come back.</p>}
+      {state === 'ios-needs-install' && (
+        <div className="small">
+          <p><strong>On iPhone and iPad, add AZWorship to your Home Screen first</strong> (iOS 16.4 or newer):</p>
+          <ol className="steps">
+            <li>In Safari, tap the Share button (square with an arrow).</li>
+            <li>Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+            <li>Open AZWorship from the new Home Screen icon and come back here.</li>
+          </ol>
+        </div>
+      )}
+      {state === 'unsupported' && <p className="small muted">This browser cannot receive notifications. {ios ? 'Update to iOS 16.4 or newer and add AZWorship to your Home Screen.' : 'Try Chrome or Safari.'}</p>}
+      {msg && <p className="small ok-text">{msg}</p>}
+      {err && <p className="error small">{err}</p>}
     </div>
   );
 }

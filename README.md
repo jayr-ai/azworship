@@ -152,6 +152,28 @@ Without Supabase settings the app runs fully on one device ("Local only").
 Roles: **Director** (you: everything, manage members, change the invite code), **Editor** (edit songs and setlists),
 **Member** (read only; sees published setlists only). Change roles in Settings → Team & Sync.
 
+## Team roster and notifications setup (one time, about 5 minutes)
+
+Needs the cloud sync setup above. Three steps in the Supabase dashboard:
+
+1. **Tables.** SQL Editor > New query > paste all of `supabase/migrations/002_roster_push.sql` > Run.
+2. **Secrets.** Edge Functions > Secrets > add `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` with the values from
+   `supabase/.secrets/vapid-keys.txt` (made on the MD's Mac; never committed). The public key is also in
+   `apps/web/src/push.ts`; if you ever make a new pair, change both.
+3. **Function.** Edge Functions > Deploy a new function > Via Editor > name it `notify` > replace the sample code
+   with all of `supabase/functions/notify/index.ts` > Deploy. Leave "Verify JWT" on.
+
+Then on each phone: Settings > Team & Sync > Turn on notifications > Send a test. On iPhone/iPad (iOS 16.4+)
+AZWorship must be added to the Home Screen first; the app explains how.
+
+How it is used:
+- **MD, on a setlist:** "Team for this service" > add people (their instrument is filled in) > **Ask N people**.
+  The tally shows ✅ confirmed, ❔ waiting, ❌ can't make it (with their note). **Remind** re-sends to whoever
+  has not answered. Ticking Published offers **Notify everyone**; later **Notify team of changes**.
+- **Members:** the request card on the Sets page: **I'm in** or **Can't make it** (optional note). The MD gets a
+  notification either way.
+- Free tier: notifications are sent by the Edge Function (500,000 free calls a month); no other services.
+
 ## Hosting (GitHub Pages)
 
 `.github/workflows/deploy.yml` tests, builds and deploys on every push to `main`.

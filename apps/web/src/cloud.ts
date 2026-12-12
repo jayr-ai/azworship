@@ -10,7 +10,10 @@ const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
 export const supabase: SupabaseClient | null =
-  url && anon ? createClient(url, anon, { auth: { persistSession: true, autoRefreshToken: true, flowType: 'pkce' } }) : null;
+  url && anon ? createClient(url, anon, {
+    auth: { persistSession: true, autoRefreshToken: true, flowType: 'pkce' },
+    global: { fetch: (...a: Parameters<typeof fetch>) => fetch(...a) }, // late-bound (lets tests stub fetch)
+  }) : null;
 
 export const cloudEnabled = !!supabase;
 
@@ -346,4 +349,77 @@ export function describeSync(r: SyncResult | null): string {
   if (r.status === 'error') return 'Sync failed: ' + (r.message ?? 'unknown error');
   const parts = Object.entries(r.pulled).map(([t, n]) => `${n} ${t === 'setlistItems' ? 'setlist items' : t}`);
   return parts.length ? `${parts.join(', ')} updated` : 'Up to date';
+}
+
+// ---------- roster (who serves on each setlist) ----------
+export type RosterStatus = 'invited' | 'confirmed' | 'declined';
+export interface RosterRow {
+  id: string;
+  setlist_id: string;
+  member_id: string;
+  position: string | null;
+  status: RosterStatus;
+  note: string | null;
+  notified_at: string | null;
+  responded_at: string | null;
+  members?: { display_name: string; instrument: string | null } | null;
+}
+const ROSTER_COLS = 'id, setlist_id, member_id, position, status, note, notified_at, responded_at, members(display_name, instrument)';
+
+export async function listRoster(setlistId: string): Promise<RosterRow[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('setlist_roster').select(ROSTER_COLS).eq('setlist_id', setlistId).order('created_at');
+  if (error) throw error;
+  return (data ?? []) as unknown as RosterRow[];
+}
+
+export async function addToRoster(setlistId: string, memberId: string, position: string | null): Promise<void> {
+  const s = await getSession();
+  if (!supabase || !s) throw new Error('Not in a team');
+  await syncNow(); // the setlist must exist online first
+  const { error } = await supabase.from('setlist_roster').insert({ team_id: s.teamId, setlist_id: setlistId, member_id: memberId, position });
+  if (error) throw new Error(/foreign key/i.test(error.message) ? 'Could not save: sync the setlist first (are you online?).' : error.message);
+}
+
+export async function updateRoster(id: string, patch: Partial<Pick<RosterRow, 'position' | 'status'>>): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('setlist_roster').update(patch).eq('id', id);
+  if (error) throw error;
+}
+
+export async function removeFromRoster(id: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('setlist_roster').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export interface MyRequest extends RosterRow {
+  setlists: { id: string; name: string; service_date: string | null } | null;
+}
+/** My roster rows for services from today on. */
+export async function myRequests(): Promise<MyRequest[]> {
+  const s = await getSession();
+  if (!supabase || !s) return [];
+  const { data, error } = await supabase
+    .from('setlist_roster')
+    .select('id, setlist_id, member_id, position, status, note, notified_at, responded_at, setlists(id, name, service_date)')
+    .eq('member_id', s.memberId);
+  if (error) throw error;
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return ((data ?? []) as unknown as MyRequest[])
+    .filter((r) => !r.setlists?.service_date || r.setlists.service_date >= today)
+    .sort((a, b) => (a.setlists?.service_date ?? '9').localeCompare(b.setlists?.service_date ?? '9'));
+}
+
+export async function respondToRoster(id: string, status: 'confirmed' | 'declined', note: string | null): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.rpc('respond_roster', { p_id: id, p_status: status, p_note: note });
+  if (error) throw error;
+}
+
+/** Save my name/instrument on my team membership (shown to the MD when building the roster). */
+export async function setMyProfile(name: string, instrument: string): Promise<void> {
+  if (!supabase || !(await getSession())) return;
+  await supabase.rpc('set_my_profile', { p_display_name: name, p_instrument: instrument });
 }

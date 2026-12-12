@@ -9,3 +9,5 @@ dist
 dist-host
 apps/host/dist
 apps/host/release
+
+supabase/.secrets

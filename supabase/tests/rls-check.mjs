@@ -62,3 +62,43 @@ const newCode = (await as(U.dir, false, () => q('select rotate_invite_code() as 
 ok(newCode !== code, 'rotate invite code');
 err = null; try { await as(U.mem, true, () => q('select rotate_invite_code()')); } catch (e) { err = e.message; }
 ok(!!err, 'editor cannot rotate code');
+
+// ---------- 002: roster + push ----------
+await db.exec(readFileSync(new URL('../migrations/002_roster_push.sql', import.meta.url), 'utf8'));
+await db.exec(`grant all on all tables in schema public to authenticated;`);
+const M2 = '44444444-4444-4444-4444-444444444444', M3 = '55555555-5555-5555-5555-555555555555';
+await q('insert into auth.users values ($1), ($2)', [M2, M3]);
+await as(M2, true, () => q('select join_team($1, $2)', [newCode, 'Ana']));
+await as(M3, true, () => q('select join_team($1, $2)', [newCode, 'Ben']));
+const mid = async (u) => (await q('select id from members where user_id=$1', [u])).rows[0].id;
+const [m2, m3] = [await mid(M2), await mid(M3)];
+const draft = 'bbbbbbbb-0000-0000-0000-000000000002';
+await as(U.dir, false, async () => {
+  await q(`insert into setlists (id, team_id, name, service_date) values ($1,$2,'Draft','2026-12-20')`, [draft, team]);
+  await q(`insert into setlist_roster (team_id, setlist_id, member_id, position) values ($1,$2,$3,'Keys'), ($1,$2,$4,'Bass'), ($1,$5,$3,'Keys')`, [team, set1, m2, m3, draft]);
+});
+const r2 = (await as(M2, true, () => q('select * from setlist_roster order by position'))).rows;
+ok(r2.length === 3, 'member sees published roster plus own row on a draft: ' + r2.length);
+const r3 = (await as(M3, true, () => q('select * from setlist_roster'))).rows;
+ok(r3.length === 2 && r3.every((r) => r.setlist_id === set1), 'member does not see others on a draft setlist');
+ok((await as(U.out, false, () => q('select * from setlist_roster'))).rows.length === 0, 'outsider sees no roster');
+const ana = r2.find((r) => r.member_id === m2 && r.setlist_id === set1).id;
+const ben = r2.find((r) => r.member_id === m3).id;
+await as(M2, true, () => q(`select respond_roster($1, 'declined', ' away ')`, [ana]));
+const row = (await q('select status, note, responded_at from setlist_roster where id=$1', [ana])).rows[0];
+ok(row.status === 'declined' && row.note === 'away' && row.responded_at, 'member answers own request');
+err = null; try { await as(M2, true, () => q(`select respond_roster($1, 'confirmed')`, [ben])); } catch (e) { err = e.message; }
+ok(/Not your/.test(err ?? ''), 'member cannot answer for someone else: ' + err);
+await as(M2, true, () => q(`update setlist_roster set status='confirmed', position='Lead' where id=$1`, [ben]));
+ok((await q('select status from setlist_roster where id=$1', [ben])).rows[0].status === 'invited', 'member cannot edit roster rows directly');
+err = null; try { await as(M2, true, () => q(`insert into setlist_roster (team_id, setlist_id, member_id) values ($1,$2,$3)`, [team, draft, m3])); } catch (e) { err = e.message; }
+ok(!!err, 'member cannot add to roster');
+await as(M2, true, () => q(`select set_my_profile('Ana', 'Keys')`));
+ok((await q('select instrument from members where id=$1', [m2])).rows[0].instrument === 'Keys', 'member sets own instrument');
+await as(M2, true, () => q(`insert into push_subscriptions (team_id, member_id, endpoint, subscription) values ($1,$2,'https://push/a','{}')`, [team, m2]));
+ok((await q('select user_id from push_subscriptions')).rows[0].user_id === M2, 'push subscription defaults to own user');
+ok((await as(M3, true, () => q('select * from push_subscriptions'))).rows.length === 0, 'others cannot read your push subscription');
+err = null; try { await as(M3, true, () => q(`insert into push_subscriptions (team_id, member_id, endpoint, subscription) values ($1,$2,'https://push/b','{}')`, [team, m2])); } catch (e) { err = e.message; }
+ok(!!err, 'cannot subscribe as someone else');
+await db.exec(readFileSync(new URL('../migrations/002_roster_push.sql', import.meta.url), 'utf8'));
+ok(true, '002 runs twice without error');

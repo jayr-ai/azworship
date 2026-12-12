@@ -14,6 +14,7 @@ import {
 } from '../repo';
 import { useCanEdit } from '../hooks';
 import { ArrangementEditor } from '../components/ArrangementEditor';
+import { MyRequests, NotifyTeam, RosterPanel, RosterView } from '../components/Roster';
 
 export function SetlistsPage() {
   const canEdit = useCanEdit();
@@ -39,6 +40,7 @@ export function SetlistsPage() {
         <h1>Setlists</h1>
         {canEdit && <button className="btn primary round" onClick={create} aria-label="New setlist">＋</button>}
       </header>
+      <MyRequests />
       {sorted.length === 0 && <p className="empty">No setlists yet.{canEdit ? ' Tap ＋ to plan this Sunday.' : ' Published setlists appear here after Sync.'}</p>}
       <ul className="list">
         {sorted.map((s) => (
@@ -77,6 +79,7 @@ export function SetlistEditPage() {
   const songById = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
   const [picking, setPicking] = useState(false);
   const [openItem, setOpenItem] = useState<string | null>(null);
+  const [justPublished, setJustPublished] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }));
 
   if (setlist === undefined) return <div className="page muted">Loading…</div>;
@@ -114,9 +117,10 @@ export function SetlistEditPage() {
         <div className="row wrap">
           <label>Service date<input type="date" value={setlist.serviceDate ?? ''} onChange={(e) => update({ serviceDate: e.target.value || null })} /></label>
           <label className="check big">
-            <input type="checkbox" checked={setlist.published} onChange={(e) => update({ published: e.target.checked })} />
+            <input type="checkbox" checked={setlist.published} onChange={(e) => { void update({ published: e.target.checked }); setJustPublished(e.target.checked); }} />
             {setlist.published ? 'Published to team' : 'Draft (only you see it)'}
           </label>
+          {setlist.published && !justPublished && <NotifyTeam setlistId={setlist.id} justPublished={false} />}
         </div>
       ) : (
         <p className="muted">{formatServiceDate(setlist.serviceDate)}</p>
@@ -126,6 +130,9 @@ export function SetlistEditPage() {
       ) : (
         setlist.notes && <div className="notes">{setlist.notes}</div>
       )}
+
+      {canEdit && justPublished && setlist.published && <NotifyTeam setlistId={setlist.id} justPublished onDone={() => setJustPublished(false)} />}
+      {canEdit ? <RosterPanel setlistId={setlist.id} published={setlist.published} /> : <RosterView setlistId={setlist.id} />}
 
       {canEdit && items.some((i) => i.songId) && <LeaderBar items={items} songById={songById} onApply={(next) => saveSetlistItems(next)} />}
 
