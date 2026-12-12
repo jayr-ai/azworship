@@ -83,7 +83,7 @@ function HostConsole({ info }: { info: HostInfo }) {
   const [addrIdx, setAddrIdx] = useState(0);
   const addr = info.addresses[addrIdx] ?? null;
   const joinUrl = addr ? `${addr.url}/live?s=${session}` : '';
-  const [modal, setModal] = useState<'qr' | 'net' | 'stage' | 'projector' | null>(null);
+  const [modal, setModal] = useState<'qr' | 'net' | 'stage' | 'projector' | 'people' | 'keys' | null>(null);
   const [tab, setTab] = useState<'songs' | 'sets'>('songs');
   const [q, setQ] = useState('');
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -213,16 +213,16 @@ function HostConsole({ info }: { info: HostInfo }) {
     <div className="host">
       {live && <LiveBeat metro={live.metro} serverNow={() => conn?.serverNow() ?? Date.now()} prefs={{ ...prefs, metronome: { ...prefs.metronome, flash: 'border' } }} sound={clickSound} onBeat={setBeat} />}
       <header className="host-head">
-        <strong className="host-brand">AZWorship Host</strong>
+        <span className="host-brand"><span className="brand-mark" aria-hidden>AZ</span><strong>AZWorship</strong><span className="brand-sub">Host</span></span>
         <span className={`live-status ${snap?.status ?? 'connecting'}`}><span className="pulse" />{snap?.status === 'live' ? 'Live server on' : 'Starting…'}</span>
         <button className="host-code" onClick={() => setModal('qr')} title="Show join QR code">
           <span className="muted small">Join code</span> <span className="mono">{session}</span> <span className="small">▦ QR</span>
         </button>
-        <span className="host-presence" title="Devices connected / showing the latest">
+        <button className="host-presence" title="See who is connected" onClick={() => setModal('people')}>
           📱 {clients.length} connected{clients.length ? ` · ${synced} up to date` : ''}
-        </span>
+        </button>
         <span className="spacer" />
-        <button className="btn small" onClick={() => setModal('projector')} title="Lyrics for the congregation on a projector or TV">📽 Projector</button>
+        <button className="btn small" onClick={() => setModal('projector')} title="Lyrics for the congregation on a projector or TV">Projector</button>
         <button className="btn small" onClick={() => setModal('stage')}>Stage display</button>
         <button className="btn small" onClick={() => setModal('net')}>Network test</button>
         <Link className="btn small ghost" to="/">Edit library</Link>
@@ -316,136 +316,138 @@ function HostConsole({ info }: { info: HostInfo }) {
           ) : <p className="muted">Pick a song to prepare it here, then press <strong>Deploy</strong> (or Enter) to send it to every phone.</p>}
         </section>
 
-        {/* Live */}
-        <section className="host-col host-live">
-          <div className="host-col-head">
-            <span className="live-tag">● LIVE</span>
-            <strong className="host-live-title">{live?.song ? live.song.title : live?.text || 'Nothing live'}</strong>
-            {live?.blank && <span className="pill warn">BLANK</span>}
-          </div>
-
-          {live?.song && (
-            <div className="host-row-ctl">
-              <span>Key</span>
-              <button className="btn small" onClick={() => live.key && cmd({ type: 'key', key: transposeKey(live.key, -1) })}>−</button>
-              <select value={live.key ?? ''} onChange={(e) => cmd({ type: 'key', key: e.target.value })}>
-                {keys.map((k) => <option key={k}>{k}</option>)}
-              </select>
-              <button className="btn small" onClick={() => live.key && cmd({ type: 'key', key: transposeKey(live.key, 1) })}>+</button>
-              <span className="muted small">{live.song.arrangementName ?? 'As written'}</span>
+        {/* Live: everything on one screen, no scrolling */}
+        <section className="host-col host-live lv">
+          <div className="lv-now">
+            <div className="lv-title-row">
+              <span className="live-tag"><span className="live-dot" />LIVE</span>
+              <strong className="host-live-title" title={live?.song?.title ?? live?.text ?? ''}>{live?.song ? live.song.title : live?.text || 'Nothing live'}</strong>
+              {live?.blank && <span className="pill warn">PHONES BLANK</span>}
+              {live?.song && (
+                <span className="lv-key" aria-label="Live key">
+                  <span className="lv-cap">Key</span>
+                  <button className="btn small icon" onClick={() => live.key && cmd({ type: 'key', key: transposeKey(live.key, -1) })} aria-label="Key down">−</button>
+                  <select value={live.key ?? ''} onChange={(e) => cmd({ type: 'key', key: e.target.value })}>
+                    {keys.map((k) => <option key={k}>{k}</option>)}
+                  </select>
+                  <button className="btn small icon" onClick={() => live.key && cmd({ type: 'key', key: transposeKey(live.key, 1) })} aria-label="Key up">+</button>
+                </span>
+              )}
             </div>
-          )}
+            {live?.setlist ? ((idx) => (
+              <div className="lv-setnav">
+                <button className="btn small icon" onClick={() => moveSong(-1)} disabled={idx <= 0} aria-label="Previous song" title="Previous song (←)">‹</button>
+                <select className="lv-jump" value={idx} onChange={(e) => cmd({ type: 'goto', index: Number(e.target.value) })} aria-label="Jump to song">
+                  {live.setlist.items.map((it, i) => <option key={i} value={i}>{i + 1}/{live.setlist!.items.length} · {itemLabel(it)}</option>)}
+                </select>
+                <button className="btn small icon" onClick={() => moveSong(1)} disabled={idx >= live.setlist.items.length - 1} aria-label="Next song" title="Next song (→)">›</button>
+                <span className="lv-next muted">
+                  {idx < live.setlist.items.length - 1 ? <>Next: <strong>{itemLabel(live.setlist.items[idx + 1])}</strong></> : 'Last song'}
+                </span>
+              </div>
+            ))(live.index ?? 0) : (
+              live?.song && <div className="lv-setnav muted small">{live.song.arrangementName ?? 'As written'} · single song</div>
+            )}
+          </div>
 
           {blocks.length > 0 && (
-            <div className="host-blocks">
-              {blocks.map((b, i) => (
-                <button key={i} className={`blk ${live?.section === i ? 'on' : ''}`} onClick={() => cmd({ type: 'section', section: live?.section === i ? null : i })} title={b.full}>
-                  {b.label}{b.repeat > 1 ? ` x${b.repeat}` : ''}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {live?.setlist && (
-            <div className="host-setlist">
-              <div className="host-row-ctl">
-                <button className="btn small" onClick={() => moveSong(-1)}>‹ Prev</button>
-                <span className="muted small">{live.setlist.name}</span>
-                <button className="btn small" onClick={() => moveSong(1)}>Next ›</button>
+            <div className="lv-block">
+              <div className="lv-label">Sections <span className="muted">{live?.song?.arrangementName ?? 'As written'} · ↑↓</span></div>
+              <div className="host-blocks">
+                {blocks.map((b, i) => (
+                  <button key={i} className={`blk ${live?.section === i ? 'on' : ''}`} onClick={() => cmd({ type: 'section', section: live?.section === i ? null : i })} title={b.full}>
+                    {b.label}{b.repeat > 1 ? <small>×{b.repeat}</small> : null}
+                  </button>
+                ))}
               </div>
-              {live.setlist.items.map((it, i) => (
-                <button key={i} className={`host-row ${i === live.index ? 'is-live' : ''}`} onClick={() => cmd({ type: 'goto', index: i })}>
-                  <span>{i === live.index ? '▶ ' : ''}{itemLabel(it)}</span>
-                </button>
-              ))}
             </div>
           )}
 
-          <h4>Cues</h4>
-          <div className={`host-cue-now ${cueOn ? `tone-${cueOn.tone}` : 'idle'}`}>
-            {cueOn ? (
-              <>
-                <span>📣 On phones now: <strong>{cueOn.text}</strong></span>
-                <button className="btn small" onClick={() => { cmd({ type: 'cue', text: null }); setShownCue(null); }}>Clear</button>
-              </>
-            ) : <span className="muted small">No cue showing. Press a cue to flash it on every phone (about 6 seconds).</span>}
-          </div>
-          <div className="cue-grid">
-            {DEFAULT_CUES.map((c) => (
-              <button key={c.text} className={`cue-btn tone-${c.tone} ${cueOn?.text === c.text ? 'sent' : ''}`} onClick={() => cue(c.text, c.tone)}>
-                <kbd>{c.key}</kbd>{c.text}
-              </button>
-            ))}
-            {customCues.map((c) => (
-              <button key={c} className={`cue-btn tone-info ${cueOn?.text === c ? 'sent' : ''}`} onClick={() => cue(c, 'info')} onContextMenu={(e) => { e.preventDefault(); void setLocal('hostCustomCues', customCues.filter((x) => x !== c)); }} title="Right-click to remove">
-                {c}
-              </button>
-            ))}
-          </div>
-          <div className="host-row-ctl">
-            <input placeholder="Custom cue, e.g. DRUMS ONLY" value={customCue} onChange={(e) => setCustomCue(e.target.value.toUpperCase())}
-              onKeyDown={(e) => { if (e.key === 'Enter' && customCue.trim()) { cue(customCue.trim(), 'info'); setCustomCue(''); } }} />
-            <button className="btn small" disabled={!customCue.trim()} onClick={() => { cue(customCue.trim(), 'info'); setCustomCue(''); }}>Send</button>
-            <button className="btn small ghost" disabled={!customCue.trim() || customCues.includes(customCue.trim())} onClick={() => { void setLocal('hostCustomCues', [...customCues, customCue.trim()]); setCustomCue(''); }}>Save</button>
-            <button className="btn small ghost" onClick={() => cmd({ type: 'cue', text: null })} title="Esc">Clear</button>
+          <div className="lv-block lv-cues">
+            <div className="lv-label">
+              Cues <span className="muted">1-8 · Esc clears</span>
+              {cueOn && (
+                <span className={`lv-cue-on tone-${cueOn.tone}`}>
+                  📣 On phones: <strong>{cueOn.text}</strong>
+                  <button className="lv-x" onClick={() => { cmd({ type: 'cue', text: null }); setShownCue(null); }} aria-label="Clear cue">✕</button>
+                </span>
+              )}
+            </div>
+            <div className="cue-grid">
+              {DEFAULT_CUES.map((c) => (
+                <button key={c.text} className={`cue-btn tone-${c.tone} ${cueOn?.text === c.text ? 'sent' : ''}`} onClick={() => cue(c.text, c.tone)}>
+                  <kbd>{c.key}</kbd>{c.text}
+                </button>
+              ))}
+              {customCues.map((c) => (
+                <button key={c} className={`cue-btn tone-custom ${cueOn?.text === c ? 'sent' : ''}`} onClick={() => cue(c, 'info')} onContextMenu={(e) => { e.preventDefault(); void setLocal('hostCustomCues', customCues.filter((x) => x !== c)); }} title="Right-click to remove">
+                  {c}
+                </button>
+              ))}
+            </div>
+            <div className="lv-custom">
+              <input placeholder="Type a cue, e.g. DRUMS ONLY, then Enter" value={customCue} onChange={(e) => setCustomCue(e.target.value.toUpperCase())}
+                onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && customCue.trim()) { cue(customCue.trim(), 'info'); setCustomCue(''); } }} />
+              <button className="btn small primary" disabled={!customCue.trim()} onClick={() => { cue(customCue.trim(), 'info'); setCustomCue(''); }}>Send</button>
+              <button className="btn small" disabled={!customCue.trim() || customCues.includes(customCue.trim())} onClick={() => { void setLocal('hostCustomCues', [...customCues, customCue.trim()]); setCustomCue(''); }} title="Keep it as a button">＋ Save</button>
+            </div>
           </div>
 
-          <h4>Metronome (all phones flash together)</h4>
           {live && (
-            <div className="host-row-ctl">
-              <button className="btn small" onClick={() => cmd({ type: 'metro', running: live.metro.running, bpm: live.metro.bpm - 1 })}>−</button>
-              <input className="bpm-input" type="number" value={live.metro.bpm} onChange={(e) => cmd({ type: 'metro', running: live.metro.running, bpm: Number(e.target.value) || live.metro.bpm })} />
-              <button className="btn small" onClick={() => cmd({ type: 'metro', running: live.metro.running, bpm: live.metro.bpm + 1 })}>+</button>
-              <select value={live.metro.timeSignature} onChange={(e) => cmd({ type: 'metro', running: live.metro.running, timeSignature: e.target.value })}>
-                {SIGS.map((s) => <option key={s}>{s}</option>)}
-              </select>
-              <button className="btn small" onClick={() => { const v = tap.current(); if (v) cmd({ type: 'metro', running: live.metro.running, bpm: v }); }}>Tap</button>
-              <button className={`btn small ${live.metro.running ? 'danger' : 'primary'}`} onClick={() => cmd({ type: 'metro', running: !live.metro.running })} title="M">
-                {live.metro.running ? 'Stop' : 'Start'}
-              </button>
-              <BeatDots metro={live.metro} beat={beat} />
-              <button className={`btn small click-toggle ${clickSound ? 'primary' : ''}`} onClick={() => setClickSound(!clickSound)} title="Hear the metronome click on this Mac">
-                {clickSound ? '🔊 Click sound: On' : '🔇 Click sound: Off'}
-              </button>
+            <div className="lv-block">
+              <div className="lv-label">Metronome <span className="muted">all phones flash together · M</span></div>
+              <div className="lv-metro">
+                <button className="btn small icon" onClick={() => cmd({ type: 'metro', running: live.metro.running, bpm: live.metro.bpm - 1 })} aria-label="Slower">−</button>
+                <input className="bpm-input" type="number" value={live.metro.bpm} aria-label="BPM" onChange={(e) => cmd({ type: 'metro', running: live.metro.running, bpm: Number(e.target.value) || live.metro.bpm })} />
+                <button className="btn small icon" onClick={() => cmd({ type: 'metro', running: live.metro.running, bpm: live.metro.bpm + 1 })} aria-label="Faster">+</button>
+                <select value={live.metro.timeSignature} onChange={(e) => cmd({ type: 'metro', running: live.metro.running, timeSignature: e.target.value })} aria-label="Time signature">
+                  {SIGS.map((s) => <option key={s}>{s}</option>)}
+                </select>
+                <button className="btn small" onClick={() => { const v = tap.current(); if (v) cmd({ type: 'metro', running: live.metro.running, bpm: v }); }}>Tap</button>
+                <button className={`btn small lv-start ${live.metro.running ? 'danger-solid' : 'primary'}`} onClick={() => cmd({ type: 'metro', running: !live.metro.running })} title="M">
+                  {live.metro.running ? '■ Stop' : '▶ Start'}
+                </button>
+                <BeatDots metro={live.metro} beat={beat} />
+                <button className={`btn small icon click-toggle ${clickSound ? 'on' : ''}`} onClick={() => setClickSound(!clickSound)} aria-pressed={clickSound}
+                  title={clickSound ? 'Click sound on this Mac: ON (click to mute)' : 'Click sound on this Mac: OFF (click to hear it)'}>
+                  {clickSound ? '🔊' : '🔇'}
+                </button>
+              </div>
             </div>
           )}
 
-          <h4>Pad <span className="muted small">(plays on this Mac: send it to the sound desk)</span></h4>
-          <PadControls songKey={live?.key ?? live?.song?.key ?? null} compact />
-          <label className="check small"><input type="checkbox" checked={padFollow} onChange={(e) => void setLocal('hostPadFollow', e.target.checked)} /> Pad follows the live key (crossfades when you deploy the next song)</label>
-
-          <h4>Projector</h4>
-          <div className="host-row-ctl">
-            <span className="chart-toggle">
-              {(['lyrics', 'black', 'logo'] as const).map((m) => (
-                <button key={m} className={(live?.projector ?? 'lyrics') === m ? 'on' : ''} onClick={() => cmd({ type: 'projector', mode: m, logoText })}>
-                  {m === 'lyrics' ? 'Lyrics' : m === 'black' ? 'Black' : 'Logo'}
-                </button>
-              ))}
-            </span>
-            <input placeholder="Logo screen text, e.g. Welcome to Lakeview" value={logoText}
-              onChange={(e) => void setLocal('hostLogoText', e.target.value)}
-              onBlur={() => live?.projector === 'logo' && cmd({ type: 'projector', mode: 'logo', logoText })} />
-          </div>
-
-          <div className="host-row-ctl">
-            <button className={`btn small ${live?.blank ? 'primary' : ''}`} onClick={() => cmd({ type: 'blank', blank: !live?.blank })} title="B">{live?.blank ? 'Unblank' : 'Blank screens'}</button>
-            <button className="btn small ghost" onClick={() => confirm('Clear the live screen on all phones?') && cmd({ type: 'clear' })}>Clear live</button>
-          </div>
-
-          <h4>Connected ({clients.length})</h4>
-          <div className="presence">
-            {clients.length === 0 && <p className="muted small">No phones yet. Click the join code above to show the QR code.</p>}
-            {clients.slice().sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
-              <div key={c.clientId} className="presence-row">
-                <span className={live && c.ackSeq >= live.seq ? 'ok' : 'pending'}>{live && c.ackSeq >= live.seq ? '✓' : '…'}</span>
-                <span>{c.name}{c.instrument && <span className="muted small"> · {c.instrument}</span>}</span>
-                <span className="muted small">{c.role === 'stage' ? 'stage' : c.view}</span>
-                {!c.following && <span className="pill warn">free</span>}
+          <div className="lv-two">
+            <div className="lv-card">
+              <div className="lv-label">Pad <span className="muted">this Mac · P</span></div>
+              <PadControls songKey={live?.key ?? live?.song?.key ?? null} compact />
+              <label className="check small lv-check"><input type="checkbox" checked={padFollow} onChange={(e) => void setLocal('hostPadFollow', e.target.checked)} /> Follow the live key</label>
+            </div>
+            <div className="lv-card">
+              <div className="lv-label">Screens <span className="muted">B blanks phones</span></div>
+              <div className="chart-toggle lv-proj" role="group" aria-label="Projector">
+                {(['lyrics', 'black', 'logo'] as const).map((m) => (
+                  <button key={m} className={(live?.projector ?? 'lyrics') === m ? 'on' : ''} onClick={() => cmd({ type: 'projector', mode: m, logoText })}>
+                    {m === 'lyrics' ? 'Lyrics' : m === 'black' ? 'Black' : 'Logo'}
+                  </button>
+                ))}
               </div>
-            ))}
+              <input className="lv-logo" placeholder="Logo text, e.g. Welcome" value={logoText} aria-label="Logo screen text"
+                onChange={(e) => void setLocal('hostLogoText', e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+                onBlur={() => live?.projector === 'logo' && cmd({ type: 'projector', mode: 'logo', logoText })} />
+              <div className="lv-row">
+                <button className={`btn small grow ${live?.blank ? 'warn-solid' : ''}`} onClick={() => cmd({ type: 'blank', blank: !live?.blank })} title="B">{live?.blank ? 'Unblank phones' : 'Blank phones'}</button>
+                <button className="btn small ghost" onClick={() => confirm('Clear the live screen on all phones?') && cmd({ type: 'clear' })}>Clear live</button>
+              </div>
+            </div>
           </div>
-          <p className="muted small keys-help">Keys: Enter deploy · ↑↓ section · ←→ song · 1-8 cues · Esc clear cue · B blank · M metronome. Pedals use your Settings → Pedals keys.</p>
+
+          <div className="lv-foot">
+            <button className="lv-link" onClick={() => setModal('people')}>
+              📱 {clients.length} connected{clients.length ? ` · ${synced} up to date` : ''}{clients.some((c) => !c.following) ? ` · ${clients.filter((c) => !c.following).length} browsing` : ''}
+            </button>
+            <button className="lv-link" onClick={() => setModal('keys')}>⌨ Shortcuts</button>
+          </div>
         </section>
       </div>
 
@@ -475,6 +477,36 @@ function HostConsole({ info }: { info: HostInfo }) {
                   <button className="btn" onClick={() => setModal(null)}>Done</button>
                 </div>
               </>
+            )}
+            {modal === 'people' && (
+              <div className="stack">
+                <h3>Connected ({clients.length})</h3>
+                <div className="presence">
+                  {clients.length === 0 && <p className="muted small">No phones yet. Click the join code at the top to show the QR code.</p>}
+                  {clients.slice().sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
+                    <div key={c.clientId} className="presence-row">
+                      <span className={live && c.ackSeq >= live.seq ? 'ok' : 'pending'}>{live && c.ackSeq >= live.seq ? '✓' : '…'}</span>
+                      <span>{c.name}{c.instrument && <span className="muted small"> · {c.instrument}</span>}</span>
+                      <span className="muted small">{c.role === 'stage' ? 'stage' : c.view}</span>
+                      {!c.following && <span className="pill warn">browsing</span>}
+                    </div>
+                  ))}
+                </div>
+                <p className="muted small">✓ = showing the latest. "Browsing" = they unlocked Follow to look ahead.</p>
+                <button className="btn" onClick={() => setModal(null)}>Done</button>
+              </div>
+            )}
+            {modal === 'keys' && (
+              <div className="stack">
+                <h3>Keyboard shortcuts</h3>
+                <table className="keys-table"><tbody>
+                  {[['Enter', 'Send the previewed song live'], ['↑ ↓', 'Previous / next section'], ['← →', 'Previous / next song in the setlist'], ['1 - 8', 'Cues'], ['Esc', 'Clear the cue'], ['M', 'Start / stop the metronome'], ['P', 'Start / stop the pad'], ['B', 'Blank / unblank phones']].map(([k, d]) => (
+                    <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>
+                  ))}
+                </tbody></table>
+                <p className="muted small">Bluetooth pedals use the keys set in Settings → Pedals & Controllers.</p>
+                <button className="btn" onClick={() => setModal(null)}>Done</button>
+              </div>
             )}
             {modal === 'projector' && (
               <>
